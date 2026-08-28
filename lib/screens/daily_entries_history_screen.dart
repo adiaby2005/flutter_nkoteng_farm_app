@@ -160,29 +160,41 @@ class _DailyEntriesHistoryScreenState extends State<DailyEntriesHistoryScreen> {
   }
 
   String _summaryLine(Map<String, dynamic> data) {
-    final prod = _getMap(data, 'production');
-    final broken = _getMap(data, 'broken');
-    final feed = _getMap(data, 'feed');
-    final water = _getMap(data, 'water');
-    final mort = _getMap(data, 'mortality');
-    final vet = _getMap(data, 'vet');
+    final eggs = data['eggs'] as Map<String, dynamic>? ?? {};
+    final goodByGrade = eggs['goodByGrade'] as Map<String, dynamic>? ?? {};
+    final brokenTotal = eggs['brokenTotalEggs'] as int? ?? 0;
 
-    final totalEggs = _getInt(prod, 'totalEggs', 0);
-    final totalBroken = _getInt(broken, 'totalBrokenEggs', 0);
-    final feedBags = _getInt(feed, 'bags50', 0);
-    final waterL = _getInt(water, 'liters', 0);
-    final mortQty = _getInt(mort, 'qty', 0);
+    final feed = data['feed'] as Map<String, dynamic>? ?? {};
+    final water = data['water'] as Map<String, dynamic>? ?? {};
+    final mort = data['mortality'] as Map<String, dynamic>? ?? {};
+    final trays = data['traysUsage'] as Map<String, dynamic>? ?? {};
+    final vet = data['vet'] as Map<String, dynamic>? ?? {};
 
-    final bool vetNone = (vet['none'] == true);
+    // Calculer le total des bons œufs
+    int totalEggs = 0;
+    for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
+      totalEggs += goodByGrade[g] as int? ?? 0;
+    }
+
+    final feedBags = feed['bags50'] as int? ?? 0;
+    final waterL = water['liters'] as int? ?? 0;
+    final mortQty = mort['qty'] as int? ?? 0;
+    final traysQty = trays['qtyTrays'] as int? ?? 0;
+
+    final bool vetNone = vet['none'] == true;
+    final bool vetHasItems = vet['items'] != null && (vet['items'] as List).isNotEmpty;
 
     final parts = <String>[];
     if (totalEggs > 0) parts.add("Ponte $totalEggs");
-    if (totalBroken > 0) parts.add("Casses $totalBroken");
+    if (brokenTotal > 0) parts.add("Casses $brokenTotal");
     if (feedBags > 0) parts.add("Alim $feedBags sacs");
     if (waterL > 0) parts.add("Eau $waterL L");
+    if (traysQty > 0) parts.add("Alvéoles $traysQty");
     if (mortQty > 0) parts.add("Mort $mortQty");
-    if (vet.isNotEmpty) {
-      parts.add(vetNone ? "Véto: aucun" : "Véto: oui");
+    if (vetNone) {
+      parts.add("Véto: aucun");
+    } else if (vetHasItems) {
+      parts.add("Véto: oui");
     }
 
     return parts.isEmpty ? "Aucune donnée saisie" : parts.join(" • ");

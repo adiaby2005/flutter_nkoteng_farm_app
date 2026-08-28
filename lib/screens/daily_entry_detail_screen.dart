@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
 import '../models/building.dart';
+import '../services/item_service.dart';
 import 'daily_entry_edit_screen.dart';
 
 class DailyEntryDetailScreen extends StatelessWidget {
@@ -18,128 +18,9 @@ class DailyEntryDetailScreen extends StatelessWidget {
     required this.dateIso,
   });
 
-  Map<String, dynamic> _getMap(Map<String, dynamic> m, String key) {
-    final v = m[key];
-    if (v is Map<String, dynamic>) return v;
-    if (v is Map) return Map<String, dynamic>.from(v);
-    return <String, dynamic>{};
-  }
-
-  int _getInt(Map<String, dynamic> m, String key, [int def = 0]) {
-    final v = m[key];
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return def;
-  }
-
-  String _getStr(Map<String, dynamic> m, String key, [String def = ""]) {
-    final v = m[key];
-    if (v == null) return def;
-    return v.toString();
-  }
-
-  String _gradeFr(String grade) {
-    switch (grade) {
-      case 'SMALL':
-        return 'Petit calibre';
-      case 'MEDIUM':
-        return 'Moyen calibre';
-      case 'LARGE':
-        return 'Gros calibre';
-      case 'XL':
-        return 'Très gros calibre';
-      default:
-        return grade;
-    }
-  }
-
-  Widget _sectionTitle(String t) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 14, bottom: 6),
-      child: Text(
-        t,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-      ),
-    );
-  }
-
-  Widget _kv(String k, String v) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 140,
-            child: Text(k, style: const TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          Expanded(child: Text(v)),
-        ],
-      ),
-    );
-  }
-
-  /// ✅ itemId -> name (items/{itemId}.name)
-  Widget _itemName(String itemId) {
-    final ref = FirebaseFirestore.instance
-        .collection('farms')
-        .doc(farmId)
-        .collection('items')
-        .doc(itemId);
-
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: ref.snapshots(),
-      builder: (context, snap) {
-        if (!snap.hasData) return Text(itemId);
-        if (!snap.data!.exists) return Text(itemId);
-        final data = snap.data!.data() ?? <String, dynamic>{};
-        final name = (data['name'] ?? '').toString().trim();
-        return Text(name.isEmpty ? itemId : name);
-      },
-    );
-  }
-
-  /// ✅ lotId -> label (lots/{lotId}.name ou code)
-  Widget _lotLabel(String lotId) {
-    final ref = FirebaseFirestore.instance
-        .collection('farms')
-        .doc(farmId)
-        .collection('lots')
-        .doc(lotId);
-
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: ref.snapshots(),
-      builder: (context, snap) {
-        if (!snap.hasData) return Text(lotId);
-        if (!snap.data!.exists) return Text(lotId);
-
-        final data = snap.data!.data() ?? <String, dynamic>{};
-        final name = (data['name'] ?? '').toString().trim();
-        final code = (data['code'] ?? '').toString().trim();
-        final label = name.isNotEmpty ? name : (code.isNotEmpty ? code : lotId);
-        return Text(label);
-      },
-    );
-  }
-
-  Widget _lotRow(String title, String lotId) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 140,
-          child: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        ),
-        Expanded(
-          child: lotId.trim().isEmpty ? const Text("(non défini)") : _lotLabel(lotId),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final ref = FirebaseFirestore.instance
+    final entryRef = FirebaseFirestore.instance
         .collection('farms')
         .doc(farmId)
         .collection('daily_entries')
@@ -147,13 +28,13 @@ class DailyEntryDetailScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text("Détail – $dateIso"),
+        title: Text("Rapport du $dateIso"),
         actions: [
           IconButton(
-            tooltip: "Modifier",
             icon: const Icon(Icons.edit),
-            onPressed: () async {
-              final res = await Navigator.of(context).push<bool>(
+            onPressed: () {
+              Navigator.push(
+                context,
                 MaterialPageRoute(
                   builder: (_) => DailyEntryEditScreen(
                     farmId: farmId,
@@ -163,178 +44,364 @@ class DailyEntryDetailScreen extends StatelessWidget {
                   ),
                 ),
               );
-              if (res == true && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text("Correction enregistrée ✅")),
-                );
-              }
             },
           ),
         ],
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: ref.snapshots(),
+        stream: entryRef.snapshots(),
         builder: (context, snap) {
           if (snap.hasError) {
-            return Center(
-              child: Text(
-                "Erreur: ${snap.error}",
-                style: const TextStyle(color: Colors.red),
-              ),
-            );
+            return Center(child: Text('Erreur: ${snap.error}'));
           }
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
           if (!snap.data!.exists) {
-            return const Center(child: Text("Document introuvable"));
+            return const Center(child: Text('Rapport introuvable'));
           }
 
-          final data = snap.data!.data() ?? <String, dynamic>{};
+          final data = snap.data!.data() ?? {};
 
-          final prod = _getMap(data, 'production');
-          final broken = _getMap(data, 'broken');
-          final feed = _getMap(data, 'feed');
-          final water = _getMap(data, 'water');
-          final vet = _getMap(data, 'vet');
-          final mort = _getMap(data, 'mortality');
-
-          final eggsByGrade = _getMap(prod, 'eggsByGrade');
-
-          final lotIdProd = _getStr(prod, 'lotId', "");
-          final feedItemId = _getStr(feed, 'feedItemId', "");
-          final vetItemId = _getStr(vet, 'itemId', "");
-          final lotIdVet = _getStr(vet, 'lotId', "");
-          final lotIdMort = _getStr(mort, 'lotId', "");
-
-          return Padding(
+          return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: ListView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  "Bâtiment : ${building.name}",
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                Text("Date : $dateIso"),
-                const Divider(height: 24),
-
-                // =========================
-                // PONTE
-                // =========================
-                _sectionTitle("Ponte"),
-                if (prod.isEmpty)
-                  const Text("Aucune donnée")
-                else ...[
-                  _kv("Total", "${_getInt(prod, 'totalEggs')} œufs"),
-                  _lotRow("Lot", lotIdProd),
-                  const SizedBox(height: 8),
-                  _kv(_gradeFr('SMALL'), "${_getInt(eggsByGrade, 'SMALL')}"),
-                  _kv(_gradeFr('MEDIUM'), "${_getInt(eggsByGrade, 'MEDIUM')}"),
-                  _kv(_gradeFr('LARGE'), "${_getInt(eggsByGrade, 'LARGE')}"),
-                  _kv(_gradeFr('XL'), "${_getInt(eggsByGrade, 'XL')}"),
-                ],
-
-                // =========================
-                // CASSES
-                // =========================
-                _sectionTitle("Casses"),
-                if (broken.isEmpty)
-                  const Text("Aucune donnée")
-                else ...[
-                  _kv("Total", "${_getInt(broken, 'totalBrokenEggs')} œufs"),
-                  _kv("Alvéoles", "${_getInt(broken, 'brokenAlveoles')}"),
-                  _kv("Isolés", "${_getInt(broken, 'brokenIsolated')}"),
-                  _kv("Note", _getStr(broken, 'note', "")),
-                ],
-
-                // =========================
-                // ALIMENTS
-                // =========================
-                _sectionTitle("Aliments"),
-                if (feed.isEmpty)
-                  const Text("Aucune donnée")
-                else ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(
-                        width: 140,
-                        child: Text("Aliment", style: TextStyle(fontWeight: FontWeight.w600)),
-                      ),
-                      Expanded(
-                        child: feedItemId.isEmpty
-                            ? const Text("(non défini)")
-                            : _itemName(feedItemId),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  _kv("Sacs (50 kg)", "${_getInt(feed, 'bags50')}"),
-                  _kv("Kg total", "${_getInt(feed, 'kgTotal')}"),
-                ],
-
-                // =========================
-                // EAU
-                // =========================
-                _sectionTitle("Eau"),
-                if (water.isEmpty)
-                  const Text("Aucune donnée")
-                else ...[
-                  _kv("Mode", _getStr(water, 'mode', "")),
-                  _kv("Litres", "${_getInt(water, 'liters')}"),
-                  _kv("Note", _getStr(water, 'note', "")),
-                ],
-
-                // =========================
-                // VÉTÉRINAIRE
-                // =========================
-                _sectionTitle("Vétérinaire"),
-                if (vet.isEmpty)
-                  const Text("Aucune donnée")
-                else if (vet['none'] == true)
-                  const Text("Aucun traitement vétérinaire")
-                else ...[
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(
-                          width: 140,
-                          child: Text("Produit", style: TextStyle(fontWeight: FontWeight.w600)),
-                        ),
-                        Expanded(
-                          child: vetItemId.isEmpty
-                              ? const Text("(non défini)")
-                              : _itemName(vetItemId),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    _kv(
-                      "Quantité",
-                      "${_getInt(vet, 'qtyUsed')} ${_getStr(vet, 'unitLabel', '')}".trim(),
-                    ),
-                    _lotRow("Lot", lotIdVet),
-                    _kv("Note", _getStr(vet, 'note', "")),
-                  ],
-
-                // =========================
-                // MORTALITÉ
-                // =========================
-                _sectionTitle("Mortalité"),
-                if (mort.isEmpty)
-                  const Text("Aucune donnée")
-                else ...[
-                  _kv("Quantité", "${_getInt(mort, 'qty')}"),
-                  _kv("Cause", _getStr(mort, 'cause', "")),
-                  _kv("Note", _getStr(mort, 'note', "")),
-                  _lotRow("Lot", lotIdMort),
-                ],
+                _buildHeader(context, data),
+                const SizedBox(height: 16),
+                _buildEggsSection(context, data),
+                const SizedBox(height: 16),
+                _buildWaterSection(context, data),
+                const SizedBox(height: 16),
+                _buildFeedSection(context, data),
+                const SizedBox(height: 16),
+                _buildTraysSection(context, data),
+                const SizedBox(height: 16),
+                _buildVetSection(context, data),
+                const SizedBox(height: 16),
+                _buildMortalitySection(context, data),
               ],
             ),
           );
         },
       ),
     );
+  }
+
+  Widget _buildHeader(BuildContext context, Map<String, dynamic> data) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              building.name,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 4),
+            Text('Date: ${data['date'] ?? dateIso}'),
+            Text('Source: ${data['source'] ?? 'inconnue'}'),
+            if (data['updatedAt'] != null)
+              Text('Dernière mise à jour: ${_formatTimestamp(data['updatedAt'])}'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEggsSection(BuildContext context, Map<String, dynamic> data) {
+    final eggs = data['eggs'] as Map<String, dynamic>? ?? {};
+    final goodByGrade = eggs['goodByGrade'] as Map<String, dynamic>? ?? {};
+    final brokenTotal = eggs['brokenTotalEggs'] as int? ?? 0;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Œufs', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            ...['SMALL', 'MEDIUM', 'LARGE', 'XL'].map((grade) {
+              final eggsCount = goodByGrade[grade] as int? ?? 0;
+              final trays = eggsCount ~/ 30;
+              final isolated = eggsCount % 30;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 80,
+                      child: Text(
+                        _gradeName(grade),
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text('$eggsCount œufs ($trays alv. + $isolated isolés)'),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const Divider(),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Casses')),
+                Expanded(child: Text('$brokenTotal œufs')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFeedSection(BuildContext context, Map<String, dynamic> data) {
+    final feed = data['feed'] as Map<String, dynamic>? ?? {};
+    final itemId = feed['feedItemId']?.toString() ?? '';
+
+    if (feed.isEmpty) return const SizedBox();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Aliments', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Quantité')),
+                Expanded(child: Text('${feed['bags50'] ?? 0} sacs')),
+              ],
+            ),
+            if (itemId.isNotEmpty)
+              FutureBuilder<String>(
+                future: ItemService.getItemName(itemId),
+                builder: (context, snap) {
+                  return Row(
+                    children: [
+                      const SizedBox(width: 80, child: Text('Produit')),
+                      Expanded(
+                        child: Text(
+                          snap.data ?? itemId,
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVetSection(BuildContext context, Map<String, dynamic> data) {
+    final vet = data['vet'] as Map<String, dynamic>? ?? {};
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Produits vétérinaires', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            if (vet['none'] == true)
+              const Text('Aucun traitement')
+            else if (vet['items'] != null) ...[
+              ...(vet['items'] as List).map((item) {
+                final itemId = item['itemId']?.toString() ?? '';
+                final qty = item['qtyUsed'] ?? 0;
+                final unit = item['unitLabel'] ?? 'unité';
+
+                return FutureBuilder<String>(
+                  future: ItemService.getItemName(itemId),
+                  builder: (context, snap) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '• ${snap.data ?? itemId}',
+                              style: const TextStyle(fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                          Text('$qty $unit'),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              }),
+              if (vet['note'] != null && vet['note'].toString().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('Note: ${vet['note']}'),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWaterSection(BuildContext context, Map<String, dynamic> data) {
+    final water = data['water'] as Map<String, dynamic>? ?? {};
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Eau', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Mode')),
+                Expanded(
+                  child: Text(water['mode'] == 'ESTIMATE' ? 'Estimé' : 'Manuel'),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Litres')),
+                Expanded(child: Text('${water['liters'] ?? 0} L')),
+              ],
+            ),
+            if (water['note'] != null && water['note'].toString().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const SizedBox(width: 80, child: Text('Note')),
+                  Expanded(child: Text(water['note'])),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTraysSection(BuildContext context, Map<String, dynamic> data) {
+    final trays = data['traysUsage'] as Map<String, dynamic>? ?? {};
+    final itemId = trays['itemId']?.toString() ?? '';
+
+    if (trays.isEmpty) return const SizedBox();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Alvéoles', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Cartons')),
+                Expanded(child: Text('${trays['cartons'] ?? 0} (12 alv./carton)')),
+              ],
+            ),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Alvéoles')),
+                Expanded(child: Text('${trays['trays'] ?? 0}')),
+              ],
+            ),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Total')),
+                Expanded(child: Text('${trays['qtyTrays'] ?? 0} alvéoles')),
+              ],
+            ),
+            if (itemId.isNotEmpty)
+              FutureBuilder<String>(
+                future: ItemService.getItemName(itemId),
+                builder: (context, snap) {
+                  return Row(
+                    children: [
+                      const SizedBox(width: 80, child: Text('Type')),
+                      Expanded(
+                        child: Text(
+                          snap.data ?? itemId,
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMortalitySection(BuildContext context, Map<String, dynamic> data) {
+    final mort = data['mortality'] as Map<String, dynamic>? ?? {};
+
+    if (mort.isEmpty) return const SizedBox();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Mortalité', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const SizedBox(width: 80, child: Text('Quantité')),
+                Expanded(child: Text('${mort['qty'] ?? 0}')),
+              ],
+            ),
+            if (mort['cause'] != null && mort['cause'].toString().isNotEmpty)
+              Row(
+                children: [
+                  const SizedBox(width: 80, child: Text('Cause')),
+                  Expanded(child: Text(mort['cause'])),
+                ],
+              ),
+            if (mort['note'] != null && mort['note'].toString().isNotEmpty)
+              Row(
+                children: [
+                  const SizedBox(width: 80, child: Text('Note')),
+                  Expanded(child: Text(mort['note'])),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _gradeName(String grade) {
+    switch (grade) {
+      case 'SMALL': return 'Petits';
+      case 'MEDIUM': return 'Moyens';
+      case 'LARGE': return 'Gros';
+      case 'XL': return 'XL';
+      default: return grade;
+    }
+  }
+
+  String _formatTimestamp(dynamic ts) {
+    if (ts is Timestamp) {
+      final date = ts.toDate();
+      return '${date.day}/${date.month}/${date.year} ${date.hour}:${date.minute}';
+    }
+    return '';
   }
 }

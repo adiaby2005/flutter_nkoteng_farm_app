@@ -51,12 +51,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     }
   }
 
-  Future<void> _editUser(BuildContext context, String uid,
-      Map<String, dynamic> currentData) async {
+  Future<void> _editUser(
+      BuildContext context, String uid, Map<String, dynamic> currentData) async {
     final displayNameCtrl =
     TextEditingController(text: _asStr(currentData['displayName']));
     final email = _asStr(currentData['email']);
-    String role = _asStr(currentData['role']).isEmpty ? 'FERMIER' : _asStr(currentData['role']);
+    String role = _asStr(currentData['role']).isEmpty
+        ? 'FERMIER'
+        : _asStr(currentData['role']);
     bool active = _asBool(currentData['active']);
 
     final res = await showDialog<bool>(
@@ -187,6 +189,60 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     }
   }
 
+  Future<void> _deleteUser(
+      BuildContext context, String uid, String displayName) async {
+    if (_isMe(uid)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Vous ne pouvez pas supprimer votre propre compte."),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Supprimer l\'utilisateur'),
+        content: Text(
+          "Voulez-vous vraiment supprimer cet utilisateur ?\n\n"
+              "Nom : ${displayName.isNotEmpty ? displayName : uid}\n\n"
+              "Cette action supprimera son document d'accès Firestore.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Annuler'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Supprimer',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true) return;
+
+    try {
+      await _userDoc(uid).delete();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Utilisateur supprimé')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Échec de la suppression: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -257,7 +313,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
 
                     final email = _asStr(data['email']);
                     final displayName = _asStr(data['displayName']);
-                    final role = _asStr(data['role']).isEmpty ? 'FERMIER' : _asStr(data['role']);
+                    final role = _asStr(data['role']).isEmpty
+                        ? 'FERMIER'
+                        : _asStr(data['role']);
                     final active = _asBool(data['active']);
 
                     return ListTile(
@@ -321,6 +379,8 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                             await _editUser(context, uid, data);
                           } else if (value == 'reset') {
                             await _resetPassword(context, email);
+                          } else if (value == 'delete') {
+                            await _deleteUser(context, uid, displayName);
                           }
                         },
                         itemBuilder: (_) => [
@@ -332,6 +392,14 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                             value: 'reset',
                             child: Text('Reset password'),
                           ),
+                          if (!_isMe(uid))
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text(
+                                'Supprimer',
+                                style: TextStyle(color: Colors.red),
+                              ),
+                            ),
                         ],
                       ),
                       onTap: () => _editUser(context, uid, data),

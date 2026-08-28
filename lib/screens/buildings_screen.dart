@@ -11,6 +11,7 @@ import 'daily_entry_screen.dart';
 import 'subject_entry_screen.dart';
 import 'subjects_overview_screen.dart';
 import 'active_lot_edit_screen.dart';
+import 'subject_out_strict_screen.dart'; // ✅ NOUVEAU
 
 class BuildingsScreen extends StatelessWidget {
   const BuildingsScreen({super.key});
@@ -62,6 +63,18 @@ class BuildingsScreen extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => const SubjectsOverviewScreen()),
+    );
+  }
+
+  void _openSubjectOut(BuildContext context, Building b) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SubjectOutStrictScreen(
+          buildingId: b.id,
+          buildingName: b.name,
+        ),
+      ),
     );
   }
 
@@ -130,6 +143,15 @@ class BuildingsScreen extends StatelessWidget {
                     onTap: () {
                       Navigator.pop(context);
                       _openActiveLotEdit(context, b);
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.exit_to_app),
+                    title: const Text("Vente / Réforme de sujets"),
+                    subtitle: const Text("Sortie STRICT (SALE/REFORM)"),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _openSubjectOut(context, b);
                     },
                   ),
                   ListTile(

@@ -3,11 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../models/building.dart';
+import '../services/item_service.dart';
+import '../services/egg_stock_sync_service.dart';
 
 class DailyEntryEditScreen extends StatefulWidget {
   final String farmId;
   final Building building;
-  final String dailyEntryDocId; // ex: {buildingId}_{dateIso}
+  final String dailyEntryDocId;
   final String dateIso;
 
   const DailyEntryEditScreen({
@@ -20,6 +22,17 @@ class DailyEntryEditScreen extends StatefulWidget {
 
   @override
   State<DailyEntryEditScreen> createState() => _DailyEntryEditScreenState();
+}
+
+class _VetItemLine {
+  String? itemId;
+  final TextEditingController qtyCtrl = TextEditingController(text: '0');
+  final TextEditingController unitCtrl = TextEditingController(text: 'unité');
+
+  void dispose() {
+    qtyCtrl.dispose();
+    unitCtrl.dispose();
+  }
 }
 
 class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
@@ -49,7 +62,7 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
   final _brokenNoteCtrl = TextEditingController();
 
   // --- Eau
-  String _waterMode = 'MANUAL'; // MANUAL | ESTIMATE
+  String _waterMode = 'MANUAL';
   final _waterLitersCtrl = TextEditingController(text: "0");
   final _waterNoteCtrl = TextEditingController();
 
@@ -58,37 +71,65 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
   final _mortCauseCtrl = TextEditingController();
   final _mortNoteCtrl = TextEditingController();
 
-  // --- Véto (optionnel)
+  // --- Aliments
+  String? _selectedFeedItemId;
+  final _feedBagsCtrl = TextEditingController(text: "0");
+
+  // --- Alvéoles
+  String? _selectedTrayItemId;
+  final _trayCartonsCtrl = TextEditingController(text: "0");
+  final _trayTraysCtrl = TextEditingController(text: "0");
+
+  // --- Véto (multi-produits)
   bool _noVet = true;
-  String? _vetItemId;
-  final _vetQtyCtrl = TextEditingController(text: "0");
-  final _vetUnitCtrl = TextEditingController(text: "unité");
+  final List<_VetItemLine> _vetItemLines = [];
   final _vetNoteCtrl = TextEditingController();
 
   bool _initialized = false;
 
   @override
+  void initState() {
+    super.initState();
+    _vetItemLines.add(_VetItemLine());
+  }
+
+  @override
   void dispose() {
+    // Disposer les contrôleurs de production
     for (final c in _alvCtrls.values) {
       c.dispose();
     }
     for (final c in _isoCtrls.values) {
       c.dispose();
     }
+
+    // Disposer les contrôleurs de casses
     _brokenAlvCtrl.dispose();
     _brokenIsoCtrl.dispose();
     _brokenNoteCtrl.dispose();
 
+    // Disposer les contrôleurs d'eau
     _waterLitersCtrl.dispose();
     _waterNoteCtrl.dispose();
 
+    // Disposer les contrôleurs de mortalité
     _mortQtyCtrl.dispose();
     _mortCauseCtrl.dispose();
     _mortNoteCtrl.dispose();
 
-    _vetQtyCtrl.dispose();
-    _vetUnitCtrl.dispose();
+    // Disposer les contrôleurs d'aliments
+    _feedBagsCtrl.dispose();
+
+    // Disposer les contrôleurs d'alvéoles
+    _trayCartonsCtrl.dispose();
+    _trayTraysCtrl.dispose();
+
+    // Disposer les contrôleurs vétérinaires
+    for (final line in _vetItemLines) {
+      line.dispose();
+    }
     _vetNoteCtrl.dispose();
+
     super.dispose();
   }
 
@@ -116,7 +157,6 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
     return v.toString();
   }
 
-  // Convertit des oeufs (ex: 353) en (alvéoles=11, isolés=23)
   void _setEggsToCtrls(String grade, int eggs) {
     final alv = eggs ~/ 30;
     final iso = eggs % 30;
@@ -150,41 +190,76 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
   void _initFromDoc(Map<String, dynamic> entry) {
     if (_initialized) return;
 
-    final prod = _getMap(entry, 'production');
-    final broken = _getMap(entry, 'broken');
+    // Structure principale - eggs (production et casses)
+    final eggs = _getMap(entry, 'eggs');
+    final goodByGrade = _getMap(eggs, 'goodByGrade');
+
+    // Bons œufs par calibre
+    _setEggsToCtrls('SMALL', _getInt(goodByGrade, 'SMALL', 0));
+    _setEggsToCtrls('MEDIUM', _getInt(goodByGrade, 'MEDIUM', 0));
+    _setEggsToCtrls('LARGE', _getInt(goodByGrade, 'LARGE', 0));
+    _setEggsToCtrls('XL', _getInt(goodByGrade, 'XL', 0));
+
+    // Casses (total en œufs -> conversion en alvéoles + isolés)
+    final brokenTotal = _getInt(eggs, 'brokenTotalEggs', 0);
+    _brokenAlvCtrl.text = (brokenTotal ~/ 30).toString();
+    _brokenIsoCtrl.text = (brokenTotal % 30).toString();
+    _brokenNoteCtrl.text = _getStr(entry, 'brokenNote', "");
+
+    // Eau
     final water = _getMap(entry, 'water');
-    final mort = _getMap(entry, 'mortality');
-    final vet = _getMap(entry, 'vet');
-
-    final eggsByGrade = _getMap(prod, 'eggsByGrade');
-    _setEggsToCtrls('SMALL', (eggsByGrade['SMALL'] ?? 0) as int);
-    _setEggsToCtrls('MEDIUM', (eggsByGrade['MEDIUM'] ?? 0) as int);
-    _setEggsToCtrls('LARGE', (eggsByGrade['LARGE'] ?? 0) as int);
-    _setEggsToCtrls('XL', (eggsByGrade['XL'] ?? 0) as int);
-
-    _brokenAlvCtrl.text = _getInt(broken, 'brokenAlveoles', 0).toString();
-    _brokenIsoCtrl.text = _getInt(broken, 'brokenIsolated', 0).toString();
-    _brokenNoteCtrl.text = _getStr(broken, 'note', "");
-
     _waterMode = _getStr(water, 'mode', 'MANUAL');
     _waterLitersCtrl.text = _getInt(water, 'liters', 0).toString();
     _waterNoteCtrl.text = _getStr(water, 'note', "");
 
+    // Aliments (feed)
+    final feed = _getMap(entry, 'feed');
+    if (feed.isNotEmpty) {
+      _feedBagsCtrl.text = _getInt(feed, 'bags50', 0).toString();
+      final feedId = _getStr(feed, 'feedItemId', '');
+      _selectedFeedItemId = feedId.isEmpty ? null : feedId;
+    }
+
+    // Alvéoles (traysUsage)
+    final trays = _getMap(entry, 'traysUsage');
+    if (trays.isNotEmpty) {
+      _trayCartonsCtrl.text = _getInt(trays, 'cartons', 0).toString();
+      _trayTraysCtrl.text = _getInt(trays, 'trays', 0).toString();
+      final trayId = _getStr(trays, 'itemId', '');
+      _selectedTrayItemId = trayId.isEmpty ? null : trayId;
+    }
+
+    // Mortalité
+    final mort = _getMap(entry, 'mortality');
     _mortQtyCtrl.text = _getInt(mort, 'qty', 0).toString();
     _mortCauseCtrl.text = _getStr(mort, 'cause', "");
     _mortNoteCtrl.text = _getStr(mort, 'note', "");
 
+    // Vétérinaire (multi-produits)
+    final vet = _getMap(entry, 'vet');
     if (vet.isEmpty || vet['none'] == true) {
       _noVet = true;
-      _vetItemId = null;
-      _vetQtyCtrl.text = "0";
-      _vetUnitCtrl.text = "unité";
+      _vetItemLines.clear();
+      _vetItemLines.add(_VetItemLine());
       _vetNoteCtrl.text = "";
     } else {
       _noVet = false;
-      _vetItemId = _getStr(vet, 'itemId', "");
-      _vetQtyCtrl.text = _getInt(vet, 'qtyUsed', 0).toString();
-      _vetUnitCtrl.text = _getStr(vet, 'unitLabel', "unité");
+      _vetItemLines.clear();
+
+      if (vet['items'] != null && vet['items'] is List) {
+        final items = vet['items'] as List;
+        for (final item in items) {
+          if (item is Map<String, dynamic>) {
+            final line = _VetItemLine();
+            final itemId = _getStr(item, 'itemId', '');
+            line.itemId = itemId.isEmpty ? null : itemId;
+            line.qtyCtrl.text = _getInt(item, 'qtyUsed', 0).toString();
+            line.unitCtrl.text = _getStr(item, 'unitLabel', 'unité');
+            _vetItemLines.add(line);
+          }
+        }
+      }
+
       _vetNoteCtrl.text = _getStr(vet, 'note', "");
     }
 
@@ -216,10 +291,12 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
     if (mortQty < 0) throw Exception("Mortalité : quantité négative interdite.");
 
     if (!_noVet) {
-      final qty = _parseInt(_vetQtyCtrl);
-      if (qty < 0) throw Exception("Véto : quantité négative interdite.");
-      if ((_vetItemId ?? '').trim().isEmpty && qty > 0) {
-        throw Exception("Véto : produit obligatoire si quantité > 0.");
+      for (final line in _vetItemLines) {
+        final qty = _parseInt(line.qtyCtrl);
+        if (qty < 0) throw Exception("Véto : quantité négative interdite.");
+        if ((line.itemId ?? '').trim().isEmpty && qty > 0) {
+          throw Exception("Véto : produit obligatoire si quantité > 0.");
+        }
       }
     }
   }
@@ -254,7 +331,7 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
           .collection('daily_entries')
           .doc(widget.dailyEntryDocId);
 
-      final stockRef = _db
+      final buildingStockRef = _db
           .collection('farms')
           .doc(widget.farmId)
           .collection('stocks_eggs')
@@ -264,39 +341,71 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
           .collection('farms')
           .doc(widget.farmId)
           .collection('daily_entry_adjustments')
-          .doc(); // auto id
+          .doc();
 
       final user = _auth.currentUser;
 
-      // Nouvelle saisie
+      // Nouvelle saisie avec conversion explicite en int
       final newEggsByGrade = _newEggsByGrade();
-      final newGoodTotal = _sumEggs(newEggsByGrade);
+      final newGoodTotal = _sumEggs(newEggsByGrade).toInt();
 
-      final newBrokenAlv = _parseInt(_brokenAlvCtrl);
-      final newBrokenIso = _parseInt(_brokenIsoCtrl);
-      final newBrokenTotal = (newBrokenAlv * 30) + newBrokenIso;
+      final newBrokenAlv = _parseInt(_brokenAlvCtrl).toInt();
+      final newBrokenIso = _parseInt(_brokenIsoCtrl).toInt();
+      final newBrokenTotal = ((newBrokenAlv * 30) + newBrokenIso).toInt();
 
       final newWater = {
         'mode': _waterMode,
-        'liters': _parseInt(_waterLitersCtrl),
+        'liters': _parseInt(_waterLitersCtrl).toInt(),
         'note': _waterNoteCtrl.text.trim().isEmpty ? null : _waterNoteCtrl.text.trim(),
         'savedAt': FieldValue.serverTimestamp(),
       };
 
       final newMortality = {
-        'qty': _parseInt(_mortQtyCtrl),
+        'qty': _parseInt(_mortQtyCtrl).toInt(),
         'cause': _mortCauseCtrl.text.trim().isEmpty ? null : _mortCauseCtrl.text.trim(),
         'note': _mortNoteCtrl.text.trim().isEmpty ? null : _mortNoteCtrl.text.trim(),
         'savedAt': FieldValue.serverTimestamp(),
       };
 
-      final newVet = _noVet
+      final newFeed = _feedBagsCtrl.text.trim().isEmpty || _parseInt(_feedBagsCtrl) == 0
+          ? FieldValue.delete()
+          : {
+        'feedItemId': _selectedFeedItemId,
+        'bags50': _parseInt(_feedBagsCtrl).toInt(),
+        'savedAt': FieldValue.serverTimestamp(),
+      };
+
+      final newTrays = (_trayCartonsCtrl.text.trim().isEmpty ||
+          _trayTraysCtrl.text.trim().isEmpty ||
+          (_parseInt(_trayCartonsCtrl) == 0 && _parseInt(_trayTraysCtrl) == 0))
+          ? FieldValue.delete()
+          : {
+        'itemId': _selectedTrayItemId,
+        'cartons': _parseInt(_trayCartonsCtrl).toInt(),
+        'trays': _parseInt(_trayTraysCtrl).toInt(),
+        'qtyTrays': ((_parseInt(_trayCartonsCtrl) * 12) + _parseInt(_trayTraysCtrl)).toInt(),
+        'savedAt': FieldValue.serverTimestamp(),
+      };
+
+      final List<Map<String, dynamic>> vetItems = [];
+      if (!_noVet) {
+        for (final line in _vetItemLines) {
+          final qty = _parseInt(line.qtyCtrl).toInt();
+          if (qty > 0 && line.itemId != null && line.itemId!.isNotEmpty) {
+            vetItems.add({
+              'itemId': line.itemId,
+              'qtyUsed': qty,
+              'unitLabel': line.unitCtrl.text.trim().isEmpty ? 'unité' : line.unitCtrl.text.trim(),
+            });
+          }
+        }
+      }
+
+      final newVet = _noVet || vetItems.isEmpty
           ? {'none': true, 'savedAt': FieldValue.serverTimestamp()}
           : {
         'none': false,
-        'itemId': (_vetItemId ?? '').trim().isEmpty ? null : (_vetItemId ?? '').trim(),
-        'qtyUsed': _parseInt(_vetQtyCtrl),
-        'unitLabel': _vetUnitCtrl.text.trim().isEmpty ? 'unité' : _vetUnitCtrl.text.trim(),
+        'items': vetItems,
         'note': _vetNoteCtrl.text.trim().isEmpty ? null : _vetNoteCtrl.text.trim(),
         'savedAt': FieldValue.serverTimestamp(),
       };
@@ -305,94 +414,75 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
         // READS FIRST
         final freshEntrySnap = await tx.get(entryRef);
         if (!freshEntrySnap.exists) {
-          throw Exception("Le rapport agrégé n’existe pas (daily_entries).");
+          throw Exception("Le rapport agrégé n'existe pas (daily_entries).");
         }
-        final freshStockSnap = await tx.get(stockRef);
+        final freshStockSnap = await tx.get(buildingStockRef);
 
         final before = freshEntrySnap.data() ?? <String, dynamic>{};
-        final beforeProd = _getMap(before, 'production');
-        final beforeBroken = _getMap(before, 'broken');
+        final beforeEggs = _getMap(before, 'eggs');
+        final beforeGoodByGrade = _getMap(beforeEggs, 'goodByGrade');
 
-        final beforeEggsMapRaw = _getMap(beforeProd, 'eggsByGrade');
+        // Anciennes valeurs avec conversion explicite en int
         final beforeEggsByGrade = <String, int>{
-          'SMALL': _getInt(beforeEggsMapRaw, 'SMALL', 0),
-          'MEDIUM': _getInt(beforeEggsMapRaw, 'MEDIUM', 0),
-          'LARGE': _getInt(beforeEggsMapRaw, 'LARGE', 0),
-          'XL': _getInt(beforeEggsMapRaw, 'XL', 0),
+          'SMALL': _getInt(beforeGoodByGrade, 'SMALL', 0).toInt(),
+          'MEDIUM': _getInt(beforeGoodByGrade, 'MEDIUM', 0).toInt(),
+          'LARGE': _getInt(beforeGoodByGrade, 'LARGE', 0).toInt(),
+          'XL': _getInt(beforeGoodByGrade, 'XL', 0).toInt(),
         };
-        final beforeGoodTotal = _getInt(beforeProd, 'totalEggs', _sumEggs(beforeEggsByGrade));
+        final beforeGoodTotal = _sumEggs(beforeEggsByGrade).toInt();
+        final beforeBrokenTotal = _getInt(beforeEggs, 'brokenTotalEggs', 0).toInt();
 
-        final beforeBrokenTotal = _getInt(beforeBroken, 'totalBrokenEggs', 0);
+        // DELTAS avec conversion explicite
+        final deltaGoodTotal = (newGoodTotal - beforeGoodTotal).toInt();
+        final deltaBrokenTotal = (newBrokenTotal - beforeBrokenTotal).toInt();
 
-        // DELTAS
-        final deltaGoodTotal = newGoodTotal - beforeGoodTotal;
-        final deltaBrokenTotal = newBrokenTotal - beforeBrokenTotal;
-
-        // Stock snapshot
+        // Stock snapshot du bâtiment
         final stock = freshStockSnap.data() ?? <String, dynamic>{};
         final stockEggsByGradeRaw = (stock['eggsByGrade'] is Map)
             ? Map<String, dynamic>.from(stock['eggsByGrade'] as Map)
             : <String, dynamic>{};
 
         final currentStockByGrade = <String, int>{
-          'SMALL': _getInt(stockEggsByGradeRaw, 'SMALL', 0),
-          'MEDIUM': _getInt(stockEggsByGradeRaw, 'MEDIUM', 0),
-          'LARGE': _getInt(stockEggsByGradeRaw, 'LARGE', 0),
-          'XL': _getInt(stockEggsByGradeRaw, 'XL', 0),
+          'SMALL': _getInt(stockEggsByGradeRaw, 'SMALL', 0).toInt(),
+          'MEDIUM': _getInt(stockEggsByGradeRaw, 'MEDIUM', 0).toInt(),
+          'LARGE': _getInt(stockEggsByGradeRaw, 'LARGE', 0).toInt(),
+          'XL': _getInt(stockEggsByGradeRaw, 'XL', 0).toInt(),
         };
 
-        final currentGoodTotal = (stock['goodTotalEggs'] is int)
-            ? stock['goodTotalEggs'] as int
-            : _sumEggs(currentStockByGrade);
-
-        final currentBrokenTotal = (stock['brokenTotalEggs'] is int)
-            ? stock['brokenTotalEggs'] as int
-            : 0;
-
-        // Nouvelles valeurs de stock (par grade via delta grade)
-        final newStockByGrade = <String, int>{};
+        // Calcul des deltas par grade
+        final deltaByGrade = <String, int>{};
         for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
-          final deltaG = (newEggsByGrade[g] ?? 0) - (beforeEggsByGrade[g] ?? 0);
-          newStockByGrade[g] = (currentStockByGrade[g] ?? 0) + deltaG;
-          if (newStockByGrade[g]! < 0) {
+          final delta = ((newEggsByGrade[g] ?? 0) - (beforeEggsByGrade[g] ?? 0)).toInt();
+          deltaByGrade[g] = delta;
+
+          // Vérification que le stock ne deviendra pas négatif
+          final newStock = (currentStockByGrade[g] ?? 0) + delta;
+          if (newStock < 0) {
             throw Exception("Correction invalide: stock négatif sur $g.");
           }
         }
 
-        final newStockGoodTotal = currentGoodTotal + deltaGoodTotal;
-        if (newStockGoodTotal < 0) {
-          throw Exception("Correction invalide: stock bons œufs négatif.");
-        }
+        print('📊 CORRECTION - DELTAS calculés:');
+        print('   - SMALL: ${deltaByGrade['SMALL']} (${deltaByGrade['SMALL']?.runtimeType})');
+        print('   - MEDIUM: ${deltaByGrade['MEDIUM']} (${deltaByGrade['MEDIUM']?.runtimeType})');
+        print('   - LARGE: ${deltaByGrade['LARGE']} (${deltaByGrade['LARGE']?.runtimeType})');
+        print('   - XL: ${deltaByGrade['XL']} (${deltaByGrade['XL']?.runtimeType})');
+        print('   - BONS: $deltaGoodTotal (${deltaGoodTotal.runtimeType})');
+        print('   - CASSES: $deltaBrokenTotal (${deltaBrokenTotal.runtimeType})');
 
-        final newStockBrokenTotal = currentBrokenTotal + deltaBrokenTotal;
-        if (newStockBrokenTotal < 0) {
-          throw Exception("Correction invalide: stock casses négatif.");
-        }
-
-        // WRITES
-        final afterProd = {
-          'eggsByGrade': newEggsByGrade,
-          'totalEggs': newGoodTotal,
-          // on garde lotId existant si présent
-          'lotId': beforeProd['lotId'],
-          'savedAt': FieldValue.serverTimestamp(),
-        };
-
-        final afterBroken = {
-          'brokenAlveoles': newBrokenAlv,
-          'brokenIsolated': newBrokenIso,
-          'totalBrokenEggs': newBrokenTotal,
-          'note': _brokenNoteCtrl.text.trim().isEmpty ? null : _brokenNoteCtrl.text.trim(),
-          'savedAt': FieldValue.serverTimestamp(),
-        };
-
+        // WRITES - Mise à jour du BUILDING
         final updateEntry = <String, dynamic>{
           'date': widget.dateIso,
           'buildingId': widget.building.id,
-          'production': afterProd,
-          'broken': afterBroken,
+          'eggs': {
+            'goodByGrade': newEggsByGrade,
+            'brokenTotalEggs': newBrokenTotal,
+            'savedAt': FieldValue.serverTimestamp(),
+          },
           'water': newWater,
           'mortality': newMortality,
+          'feed': newFeed,
+          'traysUsage': newTrays,
           'vet': newVet,
           'updatedAt': FieldValue.serverTimestamp(),
           'source': 'adjustment',
@@ -400,18 +490,39 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
 
         tx.set(entryRef, updateEntry, SetOptions(merge: true));
 
-        // Mise à jour stock agrégé eggs
-        tx.set(stockRef, {
-          'kind': 'BUILDING',
-          'locationType': 'BUILDING',
-          'locationId': widget.building.id,
-          'refId': widget.building.id,
-          'eggsByGrade': newStockByGrade,     // ✅ ton champ principal
-          'goodByGrade': newStockByGrade,     // ✅ on le synchronise aussi
-          'goodTotalEggs': newStockGoodTotal, // ✅
-          'brokenTotalEggs': newStockBrokenTotal,
+        // ✅ Mise à jour du stock du bâtiment avec incréments (même logique que daily_entry_screen)
+        final Map<String, dynamic> stockUpdate = {
           'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+        };
+
+        // Incrémenter tous les champs (même avec delta=0, ça ne fait rien)
+        stockUpdate['eggsByGrade.SMALL'] = FieldValue.increment(deltaByGrade['SMALL']!);
+        stockUpdate['eggsByGrade.MEDIUM'] = FieldValue.increment(deltaByGrade['MEDIUM']!);
+        stockUpdate['eggsByGrade.LARGE'] = FieldValue.increment(deltaByGrade['LARGE']!);
+        stockUpdate['eggsByGrade.XL'] = FieldValue.increment(deltaByGrade['XL']!);
+        stockUpdate['brokenTotalEggs'] = FieldValue.increment(deltaBrokenTotal);
+
+        if (!freshStockSnap.exists) {
+          // Le document n'existe pas, le créer
+          tx.set(buildingStockRef, {
+            'eggsByGrade': {
+              'SMALL': deltaByGrade['SMALL']! > 0 ? deltaByGrade['SMALL']! : 0,
+              'MEDIUM': deltaByGrade['MEDIUM']! > 0 ? deltaByGrade['MEDIUM']! : 0,
+              'LARGE': deltaByGrade['LARGE']! > 0 ? deltaByGrade['LARGE']! : 0,
+              'XL': deltaByGrade['XL']! > 0 ? deltaByGrade['XL']! : 0,
+            },
+            'brokenTotalEggs': deltaBrokenTotal > 0 ? deltaBrokenTotal : 0,
+            'updatedAt': FieldValue.serverTimestamp(),
+            'source': 'adjustment',
+            'buildingId': widget.building.id,
+          });
+        } else {
+          // Mettre à jour avec les incréments
+          tx.update(buildingStockRef, stockUpdate);
+        }
+
+        // ⚠️ NE PAS METTRE À JOUR FARM_GLOBAL ICI
+        // La synchronisation se fera via le service après la transaction
 
         // Audit / traçabilité
         tx.set(adjRef, {
@@ -424,35 +535,51 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
             'email': user?.email,
           },
           'before': {
-            'production': beforeProd,
-            'broken': beforeBroken,
+            'eggs': beforeEggs,
             'water': _getMap(before, 'water'),
             'mortality': _getMap(before, 'mortality'),
+            'feed': _getMap(before, 'feed'),
+            'traysUsage': _getMap(before, 'traysUsage'),
             'vet': _getMap(before, 'vet'),
           },
           'after': {
-            'production': afterProd,
-            'broken': afterBroken,
+            'eggs': {
+              'goodByGrade': newEggsByGrade,
+              'brokenTotalEggs': newBrokenTotal,
+            },
             'water': newWater,
             'mortality': newMortality,
+            'feed': newFeed,
+            'traysUsage': newTrays,
             'vet': newVet,
           },
           'delta': {
             'goodTotalEggs': deltaGoodTotal,
             'brokenTotalEggs': deltaBrokenTotal,
-            'goodByGrade': {
-              'SMALL': (newEggsByGrade['SMALL'] ?? 0) - (beforeEggsByGrade['SMALL'] ?? 0),
-              'MEDIUM': (newEggsByGrade['MEDIUM'] ?? 0) - (beforeEggsByGrade['MEDIUM'] ?? 0),
-              'LARGE': (newEggsByGrade['LARGE'] ?? 0) - (beforeEggsByGrade['LARGE'] ?? 0),
-              'XL': (newEggsByGrade['XL'] ?? 0) - (beforeEggsByGrade['XL'] ?? 0),
-            },
+            'goodByGrade': deltaByGrade,
           },
         });
       });
 
       if (mounted) {
         setState(() => _message = "Correction enregistrée ✅");
+
+        // ✅ SYNCHRONISATION AUTOMATIQUE
+        final result = await EggStockSyncService.syncFarmGlobal();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(result['success'] == true
+                  ? '✅ Correction et synchronisation effectuées'
+                  : '⚠️ Correction OK mais erreur sync: ${result['error']}'),
+              backgroundColor: result['success'] == true ? Colors.green : Colors.orange,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
       }
+
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       setState(() => _message = "Erreur : ${e.toString()}");
@@ -499,6 +626,107 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
     );
   }
 
+  Widget _vetLineRow(int index) {
+    final line = _vetItemLines[index];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: _db
+                      .collection('farms')
+                      .doc(widget.farmId)
+                      .collection('items')
+                      .where('active', isEqualTo: true)
+                      .snapshots(),
+                  builder: (context, snap) {
+                    if (!snap.hasData) {
+                      return const SizedBox(
+                        height: 56,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+
+                    final items = snap.data!.docs;
+
+                    return DropdownButtonFormField<String>(
+                      value: line.itemId,
+                      hint: const Text('Sélectionner un produit'),
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem(
+                          value: null,
+                          child: Text('-- Aucun --'),
+                        ),
+                        ...items.map((doc) {
+                          final data = doc.data();
+                          final name = data['name']?.toString() ?? doc.id;
+                          return DropdownMenuItem(
+                            value: doc.id,
+                            child: Text(name),
+                          );
+                        }),
+                      ],
+                      onChanged: !_saving ? (value) {
+                        setState(() {
+                          line.itemId = value;
+                        });
+                      } : null,
+                      decoration: const InputDecoration(
+                        labelText: 'Produit',
+                        border: OutlineInputBorder(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 80,
+                child: TextField(
+                  controller: line.qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Qté',
+                    border: OutlineInputBorder(),
+                  ),
+                  enabled: !_saving,
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 80,
+                child: TextField(
+                  controller: line.unitCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Unité',
+                    border: OutlineInputBorder(),
+                  ),
+                  enabled: !_saving,
+                ),
+              ),
+              if (_vetItemLines.length > 1)
+                IconButton(
+                  icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
+                  onPressed: !_saving ? () {
+                    setState(() {
+                      final removed = _vetItemLines.removeAt(index);
+                      removed.dispose();
+                    });
+                  } : null,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final entryRef = _db
@@ -531,7 +759,7 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
 
           final entry = snap.data!.data() ?? <String, dynamic>{};
 
-          // init une seule fois (pour remplir les champs)
+          // init une seule fois
           if (!_initialized) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) setState(() => _initFromDoc(entry));
@@ -610,19 +838,35 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: RadioListTile<String>(
-                        value: 'MANUAL',
-                        groupValue: _waterMode,
-                        title: const Text("Manuel"),
-                        onChanged: _saving ? null : (v) => setState(() => _waterMode = v!),
+                      child: Row(
+                        children: [
+                          const Text("Manuel"),
+                          Radio<String>(
+                            value: 'MANUAL',
+                            groupValue: _waterMode,
+                            onChanged: _saving ? null : (value) {
+                              setState(() {
+                                _waterMode = value!;
+                              });
+                            },
+                          ),
+                        ],
                       ),
                     ),
                     Expanded(
-                      child: RadioListTile<String>(
-                        value: 'ESTIMATE',
-                        groupValue: _waterMode,
-                        title: const Text("Estimé"),
-                        onChanged: _saving ? null : (v) => setState(() => _waterMode = v!),
+                      child: Row(
+                        children: [
+                          const Text("Estimé"),
+                          Radio<String>(
+                            value: 'ESTIMATE',
+                            groupValue: _waterMode,
+                            onChanged: _saving ? null : (value) {
+                              setState(() {
+                                _waterMode = value!;
+                              });
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -645,6 +889,163 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                     border: OutlineInputBorder(),
                   ),
                   enabled: !_saving,
+                ),
+
+                const Divider(height: 24),
+
+                // ALIMENTS
+                Text("Aliments", style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 10),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: _db
+                      .collection('farms')
+                      .doc(widget.farmId)
+                      .collection('items')
+                      .where('active', isEqualTo: true)
+                      .snapshots(),
+                  builder: (context, snap) {
+                    if (!snap.hasData) {
+                      return const SizedBox(
+                        height: 56,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+
+                    final items = snap.data!.docs.where((doc) {
+                      final data = doc.data();
+                      final type = (data['type'] ?? '').toString().toUpperCase();
+                      final category = (data['category'] ?? '').toString().toUpperCase();
+                      return type.contains('FEED') || category.contains('FEED') ||
+                          type.contains('ALIMENT') || category.contains('ALIMENT');
+                    }).toList();
+
+                    return DropdownButtonFormField<String>(
+                      value: _selectedFeedItemId,
+                      hint: const Text('Sélectionner un aliment'),
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem(
+                          value: null,
+                          child: Text('-- Aucun --'),
+                        ),
+                        ...items.map((doc) {
+                          final data = doc.data();
+                          final name = data['name']?.toString() ?? doc.id;
+                          return DropdownMenuItem(
+                            value: doc.id,
+                            child: Text(name),
+                          );
+                        }),
+                      ],
+                      onChanged: !_saving ? (value) {
+                        setState(() {
+                          _selectedFeedItemId = value;
+                        });
+                      } : null,
+                      decoration: const InputDecoration(
+                        labelText: 'Type d\'aliment',
+                        border: OutlineInputBorder(),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _feedBagsCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: "Nombre de sacs",
+                    border: OutlineInputBorder(),
+                  ),
+                  enabled: !_saving,
+                ),
+
+                const Divider(height: 24),
+
+                // ALVÉOLES
+                Text("Alvéoles", style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 10),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: _db
+                      .collection('farms')
+                      .doc(widget.farmId)
+                      .collection('items')
+                      .where('active', isEqualTo: true)
+                      .snapshots(),
+                  builder: (context, snap) {
+                    if (!snap.hasData) {
+                      return const SizedBox(
+                        height: 56,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+
+                    final items = snap.data!.docs.where((doc) {
+                      final data = doc.data();
+                      final name = (data['name'] ?? '').toString().toUpperCase();
+                      final type = (data['type'] ?? '').toString().toUpperCase();
+                      final category = (data['category'] ?? '').toString().toUpperCase();
+                      return name.contains('ALV') || type.contains('ALV') ||
+                          category.contains('ALV') || name.contains('TRAY');
+                    }).toList();
+
+                    return DropdownButtonFormField<String>(
+                      value: _selectedTrayItemId,
+                      hint: const Text('Type d\'alvéole'),
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem(
+                          value: null,
+                          child: Text('-- Aucun --'),
+                        ),
+                        ...items.map((doc) {
+                          final data = doc.data();
+                          final name = data['name']?.toString() ?? doc.id;
+                          return DropdownMenuItem(
+                            value: doc.id,
+                            child: Text(name),
+                          );
+                        }),
+                      ],
+                      onChanged: !_saving ? (value) {
+                        setState(() {
+                          _selectedTrayItemId = value;
+                        });
+                      } : null,
+                      decoration: const InputDecoration(
+                        labelText: 'Type d\'alvéole',
+                        border: OutlineInputBorder(),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _trayCartonsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Cartons (12 alvéoles)',
+                          border: OutlineInputBorder(),
+                        ),
+                        enabled: !_saving,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _trayTraysCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Alvéoles unitaires',
+                          border: OutlineInputBorder(),
+                        ),
+                        enabled: !_saving,
+                      ),
+                    ),
+                  ],
                 ),
 
                 const Divider(height: 24),
@@ -683,7 +1084,7 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                 const Divider(height: 24),
 
                 // VÉTO
-                Text("Vétérinaire (correction)", style: Theme.of(context).textTheme.titleLarge),
+                Text("Produits vétérinaires", style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 10),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -694,72 +1095,52 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                     setState(() {
                       _noVet = v ?? true;
                       if (_noVet) {
-                        _vetItemId = null;
-                        _vetQtyCtrl.text = "0";
-                        _vetUnitCtrl.text = "unité";
-                        _vetNoteCtrl.text = "";
+                        _vetItemLines.clear();
+                        _vetItemLines.add(_VetItemLine());
+                        _vetNoteCtrl.clear();
                       }
                     });
                   },
                   title: const Text("Aucun traitement vétérinaire"),
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  decoration: const InputDecoration(
-                    labelText: "Produit (itemId) – optionnel",
-                    border: OutlineInputBorder(),
-                    helperText:
-                    "Pour l’instant on corrige au niveau agrégé. (On pourra lier à une liste items plus tard.)",
+                if (!_noVet) ...[
+                  ...List.generate(_vetItemLines.length, (index) => _vetLineRow(index)),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: !_saving ? () {
+                        setState(() {
+                          _vetItemLines.add(_VetItemLine());
+                        });
+                      } : null,
+                      icon: const Icon(Icons.add),
+                      label: const Text("Ajouter un produit"),
+                    ),
                   ),
-                  enabled: !_saving && !_noVet,
-                  controller: TextEditingController(text: _vetItemId ?? "")
-                    ..selection = TextSelection.fromPosition(
-                      TextPosition(offset: (_vetItemId ?? "").length),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _vetNoteCtrl,
+                    decoration: const InputDecoration(
+                      labelText: "Note globale (optionnel)",
+                      border: OutlineInputBorder(),
                     ),
-                  onChanged: (v) => _vetItemId = v.trim(),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _vetQtyCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: "Quantité",
-                          border: OutlineInputBorder(),
-                        ),
-                        enabled: !_saving && !_noVet,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _vetUnitCtrl,
-                        decoration: const InputDecoration(
-                          labelText: "Unité",
-                          border: OutlineInputBorder(),
-                        ),
-                        enabled: !_saving && !_noVet,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _vetNoteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: "Note véto (optionnel)",
-                    border: OutlineInputBorder(),
+                    enabled: !_saving,
                   ),
-                  enabled: !_saving && !_noVet,
-                ),
+                ],
 
                 const SizedBox(height: 18),
 
                 FilledButton.icon(
                   onPressed: _saving ? null : () => _saveCorrection(snap.data!),
-                  icon: const Icon(Icons.save),
+                  icon: _saving
+                      ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                      : const Icon(Icons.save),
                   label: Text(_saving ? "Enregistrement..." : "Enregistrer la correction"),
                 ),
 

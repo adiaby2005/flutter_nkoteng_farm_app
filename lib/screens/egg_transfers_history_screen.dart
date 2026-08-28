@@ -1,343 +1,237 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+/// Historique des transferts Ferme -> Dépôt (stock œufs).
+/// Source: farms/{farmId}/egg_movements (type=TRANSFER_FARM_TO_DEPOT)
+/// Badge: RECEIVED / PENDING
 class EggTransfersHistoryScreen extends StatefulWidget {
   final String farmId;
-
-  const EggTransfersHistoryScreen({
-    super.key,
-    required this.farmId,
-  });
+  const EggTransfersHistoryScreen({super.key, required this.farmId});
 
   @override
   State<EggTransfersHistoryScreen> createState() => _EggTransfersHistoryScreenState();
 }
 
 class _EggTransfersHistoryScreenState extends State<EggTransfersHistoryScreen> {
-  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+  final _db = FirebaseFirestore.instance;
 
-  String _gradeFr(String g) {
-    switch (g) {
-      case 'SMALL':
-        return 'Petit';
-      case 'MEDIUM':
-        return 'Moyen';
-      case 'LARGE':
-        return 'Gros';
-      case 'XL':
-        return 'Très gros';
+  static const _grades = <String>['SMALL', 'MEDIUM', 'LARGE', 'XL'];
+
+  // Carton = 12 alvéoles, Alvéole = 30 œufs
+  static const int _eggsPerTray = 30;
+  static const int _traysPerCarton = 12;
+
+  String _statusFilter = 'ALL'; // ALL | PENDING | RECEIVED
+
+  int _asInt(dynamic v) => (v is num) ? v.toInt() : int.tryParse('${v ?? 0}') ?? 0;
+  Map<String, dynamic> _asMap(dynamic v) => (v is Map<String, dynamic>) ? v : <String, dynamic>{};
+
+  Map<String, int> _ctiFromEggs(int eggs) {
+    if (eggs < 0) eggs = 0;
+    final perCarton = _traysPerCarton * _eggsPerTray;
+    final cartons = eggs ~/ perCarton;
+    final rem1 = eggs % perCarton;
+    final trays = rem1 ~/ _eggsPerTray;
+    final isolated = rem1 % _eggsPerTray;
+    return {'cartons': cartons, 'trays': trays, 'isolated': isolated};
+  }
+
+  Color _badgeColor(String status) {
+    switch (status) {
+      case 'RECEIVED':
+        return Colors.green;
+      case 'PENDING':
       default:
-        return g;
+        return Colors.orange;
     }
   }
 
-  String _ymLabel(DateTime d) {
-    const months = [
-      'Janvier',
-      'Février',
-      'Mars',
-      'Avril',
-      'Mai',
-      'Juin',
-      'Juillet',
-      'Août',
-      'Septembre',
-      'Octobre',
-      'Novembre',
-      'Décembre',
-    ];
-    return "${months[d.month - 1]} ${d.year}";
-  }
+  String _shortId(String s) => (s.length <= 6) ? s : s.substring(0, 6);
 
-  String _dateIso(DateTime d) {
-    return "${d.year.toString().padLeft(4, '0')}-"
-        "${d.month.toString().padLeft(2, '0')}-"
-        "${d.day.toString().padLeft(2, '0')}";
-  }
+  Stream<QuerySnapshot<Map<String, dynamic>>> _stream() {
+    Query<Map<String, dynamic>> q = _db
+        .collection('farms')
+        .doc(widget.farmId)
+        .collection('egg_movements')
+        .where('type', isEqualTo: 'TRANSFER_FARM_TO_DEPOT')
+        .orderBy('sentAt', descending: true);
 
-  DateTime _monthStart(DateTime d) => DateTime(d.year, d.month, 1);
-
-  DateTime _monthEndExclusive(DateTime d) {
-    if (d.month == 12) return DateTime(d.year + 1, 1, 1);
-    return DateTime(d.year, d.month + 1, 1);
-  }
-
-  Future<void> _pickMonth() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedMonth,
-      firstDate: DateTime(now.year - 3, 1, 1),
-      lastDate: DateTime(now.year + 1, 12, 31),
-      helpText: "Choisir une date (le mois sera utilisé)",
-    );
-    if (picked != null) {
-      setState(() => _selectedMonth = DateTime(picked.year, picked.month, 1));
+    if (_statusFilter != 'ALL') {
+      q = q.where('status', isEqualTo: _statusFilter);
     }
-  }
-
-  Map<String, dynamic> _asMap(dynamic v) {
-    if (v is Map) return Map<String, dynamic>.from(v);
-    return <String, dynamic>{};
-  }
-
-  int _asInt(dynamic v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return 0;
-  }
-
-  String _receiptLockId({
-    required String transferId,
-    required String depotId,
-  }) {
-    return ['DEPOT_RECEIPT', widget.farmId, depotId, transferId].join('|');
-  }
-
-  /// ✅ Récupère le set des transferts "reçus" pour la page affichée.
-  /// Compat cloud_firestore 6.x: Future.wait(docRef.get())
-  Future<Set<String>> _fetchReceivedForVisibleDocs(
-      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
-      ) async {
-    if (docs.isEmpty) return <String>{};
-
-    final db = FirebaseFirestore.instance;
-    final farmRef = db.collection('farms').doc(widget.farmId);
-
-    final futures = docs.map((doc) {
-      final d = doc.data();
-      final to = _asMap(d['to']);
-      final depotId = (to['id'] ?? '').toString().trim();
-      if (depotId.isEmpty) {
-        // pas un transfert vers dépôt => jamais "reçu" (dans notre sens)
-        return Future.value(null);
-      }
-      final lockId = _receiptLockId(transferId: doc.id, depotId: depotId);
-      return farmRef.collection('idempotency').doc(lockId).get();
-    }).toList();
-
-    final snaps = await Future.wait(futures);
-
-    final received = <String>{};
-    for (int i = 0; i < docs.length; i++) {
-      final snap = snaps[i];
-      if (snap != null && snap.exists) {
-        received.add(docs[i].id);
-      }
-    }
-    return received;
-  }
-
-  Widget _statusChip({required bool received}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: received ? Colors.green.shade50 : Colors.orange.shade50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: received ? Colors.green.shade200 : Colors.orange.shade200),
-      ),
-      child: Text(
-        received ? "Reçu" : "En attente",
-        style: TextStyle(
-          fontWeight: FontWeight.w700,
-          color: received ? Colors.green.shade800 : Colors.orange.shade800,
-        ),
-      ),
-    );
+    return q.snapshots();
   }
 
   @override
   Widget build(BuildContext context) {
-    final db = FirebaseFirestore.instance;
-    final farmRef = db.collection('farms').doc(widget.farmId);
-
-    final start = _monthStart(_selectedMonth);
-    final endExcl = _monthEndExclusive(_selectedMonth);
-
-    final startIso = _dateIso(start);
-    final endIso = _dateIso(endExcl);
-
-    final query = farmRef
-        .collection('egg_movements')
-        .where('type', isEqualTo: 'TRANSFER')
-        .where('date', isGreaterThanOrEqualTo: startIso)
-        .where('date', isLessThan: endIso)
-        .orderBy('date', descending: true)
-        .orderBy('createdAt', descending: true);
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Historique transferts"),
+        title: const Text('Historique transferts'),
       ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-            child: Card(
-              child: ListTile(
-                leading: const Icon(Icons.calendar_month),
-                title: const Text("Période"),
-                subtitle: Text(_ymLabel(_selectedMonth)),
-                trailing: TextButton(
-                  onPressed: _pickMonth,
-                  child: const Text("Changer"),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Tous'),
+                  selected: _statusFilter == 'ALL',
+                  onSelected: (_) => setState(() => _statusFilter = 'ALL'),
                 ),
-              ),
+                ChoiceChip(
+                  label: const Text('En attente'),
+                  selected: _statusFilter == 'PENDING',
+                  onSelected: (_) => setState(() => _statusFilter = 'PENDING'),
+                ),
+                ChoiceChip(
+                  label: const Text('Reçus'),
+                  selected: _statusFilter == 'RECEIVED',
+                  onSelected: (_) => setState(() => _statusFilter = 'RECEIVED'),
+                ),
+              ],
             ),
           ),
+          const SizedBox(height: 6),
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: query.snapshots(),
+              stream: _stream(),
               builder: (context, snap) {
                 if (snap.hasError) {
-                  return Center(
-                    child: Text("Erreur: ${snap.error}", style: const TextStyle(color: Colors.red)),
-                  );
+                  return Center(child: Padding(padding: const EdgeInsets.all(16), child: Text('Erreur: ${snap.error}')));
                 }
-                if (!snap.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
                 final docs = snap.data!.docs;
+                if (docs.isEmpty) return const Center(child: Text('Aucun transfert'));
 
-                if (docs.isEmpty) {
-                  return Center(
-                    child: Text(
-                      "Aucun transfert pour ${_ymLabel(_selectedMonth)}",
-                      style: const TextStyle(color: Colors.grey),
-                    ),
-                  );
-                }
+                return ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemBuilder: (context, i) {
+                    final d = docs[i];
+                    final data = d.data();
+                    final status = (data['status'] ?? 'PENDING').toString();
 
-                // ✅ Badge "Reçu" basé sur idempotency
-                return FutureBuilder<Set<String>>(
-                  future: _fetchReceivedForVisibleDocs(docs),
-                  builder: (context, receivedSnap) {
-                    final receivedIds = receivedSnap.data ?? <String>{};
+                    // ✅ Correction : Récupérer les informations du dépôt
+                    final to = data['to'] as Map? ?? {};
+                    final depotName = to['name']?.toString() ?? '';
+                    final depotId = to['id']?.toString() ?? '';
 
-                    return ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                      itemCount: docs.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) {
-                        final doc = docs[i];
-                        final d = doc.data();
+                    final sentAt = (data['sentAt'] is Timestamp) ? (data['sentAt'] as Timestamp).toDate() : null;
+                    final receivedAt = (data['receivedAt'] is Timestamp) ? (data['receivedAt'] as Timestamp).toDate() : null;
 
-                        final date = (d['date'] ?? '').toString();
+                    // ✅ Correction : Utiliser goodByGrade (pas goodSentByGrade)
+                    final goodByGrade = _asMap(data['goodByGrade']);
 
-                        final from = _asMap(d['from']);
-                        final to = _asMap(d['to']);
+                    // ✅ Fallback vers goodOutByGrade si nécessaire
+                    if (goodByGrade.isEmpty) {
+                      final goodOutByGrade = _asMap(data['goodOutByGrade']);
+                      if (goodOutByGrade.isNotEmpty) {
+                        goodByGrade.addAll(goodOutByGrade);
+                      }
+                    }
 
-                        final fromName = (from['name'] ?? from['id'] ?? '').toString();
-                        final toName = (to['name'] ?? to['id'] ?? '').toString();
-                        final fromKind = (from['kind'] ?? '').toString();
-                        final toKind = (to['kind'] ?? '').toString();
+                    final goodTotal = _asInt(data['goodTotalEggs']);
 
-                        String labelFrom() {
-                          if (fromName.isEmpty) return "Origine";
-                          if (fromKind.isEmpty) return fromName;
-                          return "$fromKind : $fromName";
-                        }
+                    // ✅ Correction : Récupérer les casses (peut être un nombre ou un map)
+                    int brokenTotal = 0;
+                    final brokenOut = data['brokenOut'];
+                    if (brokenOut is int) {
+                      brokenTotal = brokenOut;
+                    } else if (brokenOut is Map) {
+                      brokenTotal = _asInt(brokenOut['totalBrokenEggs']);
+                    }
 
-                        String labelTo() {
-                          if (toName.isEmpty) return "Destination";
-                          if (toKind.isEmpty) return toName;
-                          return "$toKind : $toName";
-                        }
-
-                        final goodByGrade = (d['goodOutByGrade'] is Map)
-                            ? Map<String, dynamic>.from(d['goodOutByGrade'])
-                            : <String, dynamic>{};
-
-                        final goodTotal = _asInt(d['goodOutTotal']);
-
-                        final broken = _asMap(d['brokenOut']);
-                        final brokenTotal = _asInt(broken['totalBrokenEggs']);
-
-                        final note = (d['note'] ?? '').toString().trim();
-
-                        final gradeLines = <Widget>[];
-                        for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
-                          final v = goodByGrade[g];
-                          final qty = (v is num) ? v.toInt() : 0;
-                          if (qty <= 0) continue;
-                          gradeLines.add(Text("- ${_gradeFr(g)} : $qty"));
-                        }
-
-                        final received = receivedIds.contains(doc.id);
-
-                        return Card(
-                          elevation: 2,
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        "Date : $date",
-                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                                      ),
-                                    ),
-                                    _statusChip(received: received),
-                                  ],
+                                Expanded(
+                                  child: Text(
+                                    depotName.isNotEmpty ? depotName : 'Dépôt ${_shortId(depotId)}',
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
-                                const SizedBox(height: 10),
-
-                                Row(
-                                  children: [
-                                    const Icon(Icons.upload, size: 18),
-                                    const SizedBox(width: 6),
-                                    Expanded(child: Text(labelFrom())),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.download, size: 18),
-                                    const SizedBox(width: 6),
-                                    Expanded(child: Text(labelTo())),
-                                  ],
-                                ),
-
-                                const Divider(height: 18),
-
+                                const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: Colors.grey.shade200,
-                                    borderRadius: BorderRadius.circular(18),
+                                    color: _badgeColor(status).withOpacity(0.15),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: _badgeColor(status).withOpacity(0.6)),
                                   ),
                                   child: Text(
-                                    "Bons: $goodTotal • Casses: $brokenTotal",
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                    status == 'RECEIVED' ? 'Reçu' : 'En attente',
+                                    style: TextStyle(fontWeight: FontWeight.w700, color: _badgeColor(status)),
                                   ),
                                 ),
-
-                                const SizedBox(height: 12),
-
-                                const Text("Détails (bons œufs)", style: TextStyle(fontWeight: FontWeight.bold)),
-                                const SizedBox(height: 4),
-                                if (gradeLines.isEmpty)
-                                  const Text("- Aucun", style: TextStyle(color: Colors.grey))
-                                else
-                                  ...gradeLines,
-
-                                if (note.isNotEmpty) ...[
-                                  const Divider(height: 18),
-                                  Text("Note : $note", style: const TextStyle(fontStyle: FontStyle.italic)),
-                                ],
                               ],
                             ),
-                          ),
-                        );
-                      },
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 6,
+                              children: [
+                                if (sentAt != null) _kv('Envoyé', _fmtDate(sentAt)),
+                                if (receivedAt != null) _kv('Reçu', _fmtDate(receivedAt)),
+                                _kv('ID', _shortId(d.id)),
+                              ],
+                            ),
+                            const Divider(height: 18),
+                            // ✅ Affichage par grade avec CTI
+                            for (final g in _grades) ...[
+                              if (_asInt(goodByGrade[g]) > 0)
+                                _gradeLine(g, _asInt(goodByGrade[g])),
+                            ],
+                            const SizedBox(height: 8),
+                            if (goodTotal > 0) _kv('Total œufs', '$goodTotal'),
+                            if (brokenTotal > 0) _kv('Casses', '$brokenTotal'),
+                          ],
+                        ),
+                      ),
                     );
                   },
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemCount: docs.length,
                 );
               },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kv(String k, String v) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('$k : ', style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text(v),
+      ],
+    );
+  }
+
+  String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} '
+          '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  Widget _gradeLine(String grade, int eggs) {
+    final cti = _ctiFromEggs(eggs);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(width: 70, child: Text(grade, style: const TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(
+            child: Text(
+              '${cti['cartons']} c / ${cti['trays']} a / ${cti['isolated']} i  ($eggs œufs)',
+              style: const TextStyle(fontSize: 13),
             ),
           ),
         ],

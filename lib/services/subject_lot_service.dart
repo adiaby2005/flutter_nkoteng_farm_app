@@ -1,347 +1,389 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class SubjectLotService {
-  static const String farmId = 'farm_nkoteng';
-  static final FirebaseFirestore _db = FirebaseFirestore.instance;
+  // Identifiant de ferme aligné sur la base de données Firestore
+  static const String farmId = "farm_nkoteng";
 
   static DocumentReference<Map<String, dynamic>> _farmRef() =>
-      _db.collection('farms').doc(farmId);
+      FirebaseFirestore.instance.collection('farms').doc(farmId);
 
-  static DocumentReference<Map<String, dynamic>> _activeRef(String buildingId) =>
-      _farmRef().collection('building_active_lots').doc(buildingId);
+  // ===========================================================================
+  // 1. LECTURES & STATUTS
+  // ===========================================================================
 
-  static DocumentReference<Map<String, dynamic>> _stockRef(String buildingId) =>
-      _farmRef().collection('stocks_subjects').doc('BUILDING_$buildingId');
-
-  // ✅ IMPORTANT: conforme à tes rules
-  static CollectionReference<Map<String, dynamic>> _lotsCol() =>
-      _farmRef().collection('subjects_lots');
-
-  static CollectionReference<Map<String, dynamic>> _movementsCol() =>
-      _farmRef().collection('subjects_movements');
-
-  /// Calcule l'âge actuel (semaines + jours) à partir de startedAt + startAgeWeeks/days
-  static Map<String, int> computeAge({
-    required DateTime startedAt,
-    required int startAgeWeeks,
-    required int startAgeDays,
-    DateTime? now,
-  }) {
-    final n = now ?? DateTime.now();
-    final diffDays = n.difference(startedAt).inDays;
-    final baseDays = (startAgeWeeks * 7) + startAgeDays;
-    final totalDays = baseDays + (diffDays < 0 ? 0 : diffDays);
-    final weeks = totalDays ~/ 7;
-    final days = totalDays % 7;
-    return {'weeks': weeks, 'days': days};
+  /// Vérifie si un bâtiment possède un lot actif
+  static Future<bool> hasActiveLot(String buildingId) async {
+    final snap = await _farmRef()
+        .collection('building_active_lots')
+        .doc(buildingId)
+        .get();
+    return snap.exists && (snap.data()?['active'] == true);
   }
 
-  /// Entrée lot (STRICT: un seul lot actif / bâtiment)
+  /// Récupère l'ID du lot actif d'un bâtiment
+  static Future<String?> getActiveLotIdForBuilding(String buildingId) async {
+    final snap = await _farmRef()
+        .collection('building_active_lots')
+        .doc(buildingId)
+        .get();
+    if (snap.exists && snap.data()?['active'] == true) {
+      return snap.data()?['lotId'] as String?;
+    }
+    return null;
+  }
+
+  /// Récupère les données complètes du lot actif d'un bâtiment
+  static Future<Map<String, dynamic>?> getActiveLotData(String buildingId) async {
+    final lotId = await getActiveLotIdForBuilding(buildingId);
+    if (lotId == null) return null;
+
+    final lotSnap = await _farmRef().collection('subjects_lots').doc(lotId).get();
+    return lotSnap.data();
+  }
+
+  // ===========================================================================
+  // 2. ENTRÉE DE LOT (LOT ENTRY)
+  // ===========================================================================
+
+  /// Entrée d'un nouveau lot et initialisation synchrone des 3 collections
   static Future<String> enterLotStrict({
     required String buildingId,
     required String strain,
     required int qtyIn,
     required int startAgeWeeks,
     required int startAgeDays,
-    String source = 'mobile_app',
+    DateTime? startedAtOverride,
   }) async {
-    if (qtyIn <= 0) throw Exception("Quantité invalide (doit être > 0)");
-    if (strain.trim().isEmpty) throw Exception("Souche obligatoire");
-    if (startAgeWeeks < 0 || startAgeDays < 0 || startAgeDays > 6) {
-      throw Exception("Âge invalide");
-    }
+    final db = FirebaseFirestore.instance;
+    final lotRef = _farmRef().collection('subjects_lots').doc();
+    final activeRef = _farmRef().collection('building_active_lots').doc(buildingId);
+    final stockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$buildingId');
+    final movementRef = _farmRef().collection('subjects_movements').doc();
 
-    final activeRef = _activeRef(buildingId);
-    final stockRef = _stockRef(buildingId);
-    final lotDoc = _lotsCol().doc(); // autoId
-    final movementRef = _movementsCol().doc();
+    final now = FieldValue.serverTimestamp();
+    final startedTs = startedAtOverride != null
+        ? Timestamp.fromDate(startedAtOverride)
+        : now;
 
-    await _db.runTransaction((tx) async {
+    await db.runTransaction((tx) async {
       final activeSnap = await tx.get(activeRef);
-      if (activeSnap.exists && (activeSnap.data()?['active'] == true)) {
-        throw Exception("❌ Un lot actif existe déjà pour ce bâtiment");
+      if (activeSnap.exists && activeSnap.data()?['active'] == true) {
+        throw Exception("Un lot actif existe déjà dans ce bâtiment.");
       }
 
-      final now = FieldValue.serverTimestamp();
-
-      // create lot
-      tx.set(lotDoc, {
+      tx.set(lotRef, {
+        'lotId': lotRef.id,
         'buildingId': buildingId,
-        'strain': strain.trim(),
-        'startedAt': now,
+        'strain': strain,
+        'initialQty': qtyIn,
+        'totalOnHand': qtyIn,
         'startAgeWeeks': startAgeWeeks,
         'startAgeDays': startAgeDays,
-        'active': true,
+        'startedAt': startedTs,
         'createdAt': now,
         'updatedAt': now,
-        'source': source,
       });
 
-      // set active pointer
-      tx.set(
-        activeRef,
-        {
-          'active': true,
-          'lotId': lotDoc.id,
-          'strain': strain.trim(),
-          'startedAt': now,
-          'startAgeWeeks': startAgeWeeks,
-          'startAgeDays': startAgeDays,
-          'createdAt': now,
-          'updatedAt': now,
-        },
-        SetOptions(merge: true),
-      );
-
-      // stock add
-      tx.set(
-        stockRef,
-        {
-          'totalOnHand': FieldValue.increment(qtyIn),
-          'updatedAt': now,
-        },
-        SetOptions(merge: true),
-      );
-
-      // movement IN
-      tx.set(movementRef, {
-        'type': 'IN',
-        'lotId': lotDoc.id,
+      tx.set(activeRef, {
+        'active': true,
+        'lotId': lotRef.id,
         'buildingId': buildingId,
-        'qty': qtyIn,
-        'strain': strain.trim(),
+        'strain': strain,
         'startAgeWeeks': startAgeWeeks,
         'startAgeDays': startAgeDays,
+        'startedAt': startedTs,
+        'updatedAt': now,
+      });
+
+      tx.set(stockRef, {
+        'buildingId': buildingId,
+        'totalOnHand': qtyIn,
+        'updatedAt': now,
+      }, SetOptions(merge: true));
+
+      tx.set(movementRef, {
+        'type': 'LOT_ENTRY',
+        'lotId': lotRef.id,
+        'buildingId': buildingId,
+        'qty': qtyIn,
         'createdAt': now,
-        'source': source,
+        'source': 'mobile_app',
       });
     });
 
-    return lotDoc.id;
+    return lotRef.id;
   }
 
-  /// ✅ Modifier le lot actif (strain/age/startedAt) + refléter dans subjects_lots
+  // ===========================================================================
+  // 3. SORTIES DE SUJETS (MORTALITÉ, VENTE, REFORME)
+  // ===========================================================================
+
+  /// Sortie de sujets (Gère outKind, note et saleInfo)
+  static Future<void> outStrict({
+    required String buildingId,
+    required int qty,
+    required String outKind,
+    String? note,
+    Map<String, dynamic>? saleInfo,
+  }) async {
+    final db = FirebaseFirestore.instance;
+    final activeRef = _farmRef().collection('building_active_lots').doc(buildingId);
+    final stockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$buildingId');
+    final movementRef = _farmRef().collection('subjects_movements').doc();
+
+    final now = FieldValue.serverTimestamp();
+
+    await db.runTransaction((tx) async {
+      final activeSnap = await tx.get(activeRef);
+      if (!activeSnap.exists || activeSnap.data()?['active'] != true) {
+        throw Exception("Aucun lot actif dans ce bâtiment.");
+      }
+
+      final lotId = activeSnap.data()?['lotId'] as String?;
+      if (lotId == null || lotId.isEmpty) {
+        throw Exception("ID du lot actif manquant.");
+      }
+
+      final lotRef = _farmRef().collection('subjects_lots').doc(lotId);
+      final lotSnap = await tx.get(lotRef);
+      final stockSnap = await tx.get(stockRef);
+
+      final currentStockQty = (stockSnap.data()?['totalOnHand'] is num)
+          ? (stockSnap.data()?['totalOnHand'] as num).toInt()
+          : 0;
+
+      if (currentStockQty < qty) {
+        throw Exception("Stock insuffisant ($currentStockQty disponibles).");
+      }
+
+      final newQty = currentStockQty - qty;
+
+      tx.set(stockRef, {'totalOnHand': newQty, 'updatedAt': now}, SetOptions(merge: true));
+      if (lotSnap.exists) {
+        tx.set(lotRef, {'totalOnHand': newQty, 'updatedAt': now}, SetOptions(merge: true));
+      }
+
+      final movementData = <String, dynamic>{
+        'type': 'OUT_$outKind',
+        'outKind': outKind,
+        'lotId': lotId,
+        'buildingId': buildingId,
+        'qty': qty,
+        'note': note ?? '',
+        'createdAt': now,
+        'source': 'mobile_app',
+      };
+
+      if (saleInfo != null && saleInfo.isNotEmpty) {
+        movementData['saleInfo'] = saleInfo;
+      }
+
+      tx.set(movementRef, movementData);
+    });
+  }
+
+  // ===========================================================================
+  // 4. TRANSFERTS DE SUJETS INTER-BÂTIMENTS
+  // ===========================================================================
+
+  /// Transfert de sujets d'un bâtiment A vers un bâtiment B
+  static Future<void> transferStrict({
+    required String fromBuildingId,
+    required String toBuildingId,
+    required int qty,
+    String? note,
+  }) async {
+    final db = FirebaseFirestore.instance;
+
+    final fromActiveRef = _farmRef().collection('building_active_lots').doc(fromBuildingId);
+    final toActiveRef = _farmRef().collection('building_active_lots').doc(toBuildingId);
+
+    final fromStockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$fromBuildingId');
+    final toStockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$toBuildingId');
+
+    final movementRef = _farmRef().collection('subjects_movements').doc();
+    final now = FieldValue.serverTimestamp();
+
+    await db.runTransaction((tx) async {
+      final fromActiveSnap = await tx.get(fromActiveRef);
+      final toActiveSnap = await tx.get(toActiveRef);
+
+      if (!fromActiveSnap.exists || fromActiveSnap.data()?['active'] != true) {
+        throw Exception("Le bâtiment d'origine n'a pas de lot actif.");
+      }
+      if (!toActiveSnap.exists || toActiveSnap.data()?['active'] != true) {
+        throw Exception("Le bâtiment de destination n'a pas de lot actif.");
+      }
+
+      final fromLotId = fromActiveSnap.data()?['lotId'] as String;
+      final toLotId = toActiveSnap.data()?['lotId'] as String;
+
+      final fromLotRef = _farmRef().collection('subjects_lots').doc(fromLotId);
+      final toLotRef = _farmRef().collection('subjects_lots').doc(toLotId);
+
+      final fromStockSnap = await tx.get(fromStockRef);
+      final toStockSnap = await tx.get(toStockRef);
+
+      final fromStockQty = (fromStockSnap.data()?['totalOnHand'] is num)
+          ? (fromStockSnap.data()?['totalOnHand'] as num).toInt()
+          : 0;
+      final toStockQty = (toStockSnap.data()?['totalOnHand'] is num)
+          ? (toStockSnap.data()?['totalOnHand'] as num).toInt()
+          : 0;
+
+      if (fromStockQty < qty) {
+        throw Exception("Stock d'origine insuffisant ($fromStockQty disponibles).");
+      }
+
+      final newFromQty = fromStockQty - qty;
+      final newToQty = toStockQty + qty;
+
+      tx.set(fromStockRef, {'totalOnHand': newFromQty, 'updatedAt': now}, SetOptions(merge: true));
+      tx.set(fromLotRef, {'totalOnHand': newFromQty, 'updatedAt': now}, SetOptions(merge: true));
+
+      tx.set(toStockRef, {'totalOnHand': newToQty, 'updatedAt': now}, SetOptions(merge: true));
+      tx.set(toLotRef, {'totalOnHand': newToQty, 'updatedAt': now}, SetOptions(merge: true));
+
+      tx.set(movementRef, {
+        'type': 'TRANSFER',
+        'fromBuildingId': fromBuildingId,
+        'toBuildingId': toBuildingId,
+        'fromLotId': fromLotId,
+        'toLotId': toLotId,
+        'qty': qty,
+        'note': note ?? '',
+        'createdAt': now,
+        'source': 'mobile_app',
+      });
+    });
+  }
+
+  // ===========================================================================
+  // 5. MODIFICATIONS DE MÉTADONNÉES ET ÉDITIONS
+  // ===========================================================================
+
+  /// Mise à jour des métadonnées d'un lot actif
+  static Future<void> updateActiveLotMeta({
+    required String buildingId,
+    required String strain,
+    required int startAgeWeeks,
+    required int startAgeDays,
+    DateTime? startedAtOverride,
+  }) async {
+    final activeRef = _farmRef().collection('building_active_lots').doc(buildingId);
+    final now = FieldValue.serverTimestamp();
+
+    final activeSnap = await activeRef.get();
+    if (!activeSnap.exists || activeSnap.data()?['active'] != true) {
+      throw Exception("Aucun lot actif trouvé.");
+    }
+
+    final lotId = activeSnap.data()?['lotId'] as String?;
+    final payload = <String, dynamic>{
+      'strain': strain,
+      'startAgeWeeks': startAgeWeeks,
+      'startAgeDays': startAgeDays,
+      'updatedAt': now,
+    };
+
+    if (startedAtOverride != null) {
+      payload['startedAt'] = Timestamp.fromDate(startedAtOverride);
+    }
+
+    await activeRef.set(payload, SetOptions(merge: true));
+
+    if (lotId != null && lotId.isNotEmpty) {
+      final lotRef = _farmRef().collection('subjects_lots').doc(lotId);
+      await lotRef.set(payload, SetOptions(merge: true));
+    }
+  }
+
+  /// Alias de mise à jour stricte
   static Future<void> updateActiveLotStrict({
     required String buildingId,
     required String strain,
     required int startAgeWeeks,
     required int startAgeDays,
-    DateTime? startedAtOverride, // si null => ne change pas startedAt
-    String source = 'mobile_app',
+    DateTime? startedAtOverride,
   }) async {
-    if (strain.trim().isEmpty) throw Exception("Souche obligatoire");
-    if (startAgeWeeks < 0 || startAgeDays < 0 || startAgeDays > 6) {
-      throw Exception("Âge invalide");
-    }
-
-    final activeRef = _activeRef(buildingId);
-
-    await _db.runTransaction((tx) async {
-      final activeSnap = await tx.get(activeRef);
-      if (!activeSnap.exists || activeSnap.data()?['active'] != true) {
-        throw Exception("❌ Aucun lot actif dans ce bâtiment");
-      }
-
-      final data = activeSnap.data()!;
-      final lotId = (data['lotId'] ?? '').toString();
-      if (lotId.isEmpty) throw Exception("LotId manquant dans building_active_lots");
-
-      final lotRef = _lotsCol().doc(lotId);
-      final lotSnap = await tx.get(lotRef);
-      if (!lotSnap.exists) {
-        throw Exception("❌ Lot introuvable (subjects_lots/$lotId)");
-      }
-
-      final now = FieldValue.serverTimestamp();
-
-      // startedAt
-      final startedAtField = (startedAtOverride != null)
-          ? Timestamp.fromDate(startedAtOverride)
-          : null;
-
-      // Update active pointer
-      final activePatch = <String, dynamic>{
-        'strain': strain.trim(),
-        'startAgeWeeks': startAgeWeeks,
-        'startAgeDays': startAgeDays,
-        'updatedAt': now,
-        'source': source,
-      };
-      if (startedAtField != null) {
-        activePatch['startedAt'] = startedAtField;
-      }
-
-      tx.set(activeRef, activePatch, SetOptions(merge: true));
-
-      // Update lot doc
-      final lotPatch = <String, dynamic>{
-        'strain': strain.trim(),
-        'startAgeWeeks': startAgeWeeks,
-        'startAgeDays': startAgeDays,
-        'updatedAt': now,
-        'source': source,
-      };
-      if (startedAtField != null) {
-        lotPatch['startedAt'] = startedAtField;
-      }
-
-      tx.set(lotRef, lotPatch, SetOptions(merge: true));
-
-      // Audit movement
-      final movementRef = _movementsCol().doc();
-      tx.set(movementRef, {
-        'type': 'EDIT_ACTIVE_LOT',
-        'lotId': lotId,
-        'buildingId': buildingId,
-        'strain': strain.trim(),
-        'startAgeWeeks': startAgeWeeks,
-        'startAgeDays': startAgeDays,
-        'startedAtOverride': startedAtOverride != null ? startedAtField : null,
-        'createdAt': now,
-        'source': source,
-      });
-    });
+    await updateActiveLotMeta(
+      buildingId: buildingId,
+      strain: strain,
+      startAgeWeeks: startAgeWeeks,
+      startAgeDays: startAgeDays,
+      startedAtOverride: startedAtOverride,
+    );
   }
 
-  /// Transfert STRICT: destination doit être vide (pas de lot actif)
-  static Future<void> transferStrict({
-    required String fromBuildingId,
-    required String toBuildingId,
-    required int qty,
-    String source = 'mobile_app',
-  }) async {
-    if (fromBuildingId == toBuildingId) throw Exception("Bâtiments identiques");
-    if (qty <= 0) throw Exception("Quantité invalide (doit être > 0)");
+  // ===========================================================================
+  // 6. CLÔTURE & AJUSTEMENT DE LOTS
+  // ===========================================================================
 
-    final fromActiveRef = _activeRef(fromBuildingId);
-    final toActiveRef = _activeRef(toBuildingId);
-    final fromStockRef = _stockRef(fromBuildingId);
-    final toStockRef = _stockRef(toBuildingId);
-    final movementRef = _movementsCol().doc();
-
-    await _db.runTransaction((tx) async {
-      final fromActiveSnap = await tx.get(fromActiveRef);
-      final toActiveSnap = await tx.get(toActiveRef);
-      final fromStockSnap = await tx.get(fromStockRef);
-
-      if (!fromActiveSnap.exists || fromActiveSnap.data()?['active'] != true) {
-        throw Exception("❌ Aucun lot actif dans le bâtiment source");
-      }
-      if (toActiveSnap.exists && toActiveSnap.data()?['active'] == true) {
-        throw Exception("❌ Le bâtiment destination a déjà un lot actif");
-      }
-
-      final lotId = (fromActiveSnap.data()!['lotId'] ?? '').toString();
-      if (lotId.isEmpty) throw Exception("LotId manquant dans building_active_lots");
-
-      final fromQty = (fromStockSnap.data()?['totalOnHand'] is num)
-          ? (fromStockSnap.data()!['totalOnHand'] as num).toInt()
-          : 0;
-
-      if (fromQty < qty) throw Exception("❌ Stock insuffisant ($fromQty dispo)");
-
-      final now = FieldValue.serverTimestamp();
-
-      // destination prend le même lotId (déplacement du lot)
-      tx.set(toActiveRef, {...fromActiveSnap.data()!, 'updatedAt': now}, SetOptions(merge: true));
-
-      // source devient inactif
-      tx.set(
-        fromActiveRef,
-        {
-          'active': false,
-          'deactivatedAt': now,
-          'deactivatedReason': 'TRANSFER',
-          'updatedAt': now,
-        },
-        SetOptions(merge: true),
-      );
-
-      // stocks
-      tx.set(fromStockRef, {'totalOnHand': FieldValue.increment(-qty), 'updatedAt': now},
-          SetOptions(merge: true));
-      tx.set(toStockRef, {'totalOnHand': FieldValue.increment(qty), 'updatedAt': now},
-          SetOptions(merge: true));
-
-      // movement
-      tx.set(movementRef, {
-        'type': 'TRANSFER',
-        'lotId': lotId,
-        'fromBuildingId': fromBuildingId,
-        'toBuildingId': toBuildingId,
-        'qty': qty,
-        'createdAt': now,
-        'source': source,
-      });
-    });
-  }
-
-  /// Sortie STRICT (SALE/REFORM)
-  static Future<void> outStrict({
+  /// Clôture du lot actif d'un bâtiment
+  static Future<void> closeActiveLot({
     required String buildingId,
-    required int qty,
-    required String outKind, // SALE | REFORM
-    Map<String, dynamic>? saleInfo,
-    String source = 'mobile_app',
+    String? reason,
   }) async {
-    if (qty <= 0) throw Exception("Quantité invalide (doit être > 0)");
-    final kind = outKind.toUpperCase().trim();
-    if (kind != 'SALE' && kind != 'REFORM') {
-      throw Exception("outKind invalide (SALE|REFORM)");
-    }
+    final db = FirebaseFirestore.instance;
+    final activeRef = _farmRef().collection('building_active_lots').doc(buildingId);
+    final stockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$buildingId');
+    final movementRef = _farmRef().collection('subjects_movements').doc();
+    final now = FieldValue.serverTimestamp();
 
-    final activeRef = _activeRef(buildingId);
-    final stockRef = _stockRef(buildingId);
-    final movementRef = _movementsCol().doc();
-
-    await _db.runTransaction((tx) async {
+    await db.runTransaction((tx) async {
       final activeSnap = await tx.get(activeRef);
-      final stockSnap = await tx.get(stockRef);
-
       if (!activeSnap.exists || activeSnap.data()?['active'] != true) {
-        throw Exception("❌ Aucun lot actif dans ce bâtiment");
+        throw Exception("Aucun lot actif à clôturer.");
       }
 
-      final lotId = (activeSnap.data()!['lotId'] ?? '').toString();
-      if (lotId.isEmpty) throw Exception("LotId manquant dans building_active_lots");
+      final lotId = activeSnap.data()?['lotId'] as String;
+      final lotRef = _farmRef().collection('subjects_lots').doc(lotId);
 
-      final currentQty = (stockSnap.data()?['totalOnHand'] is num)
-          ? (stockSnap.data()!['totalOnHand'] as num).toInt()
-          : 0;
+      tx.set(activeRef, {
+        'active': false,
+        'closedAt': now,
+        'updatedAt': now,
+      }, SetOptions(merge: true));
 
-      if (currentQty < qty) throw Exception("❌ Stock insuffisant ($currentQty dispo)");
+      tx.set(lotRef, {
+        'status': 'CLOSED',
+        'closedAt': now,
+        'updatedAt': now,
+        'closeReason': reason ?? 'MANUAL_CLOSE',
+      }, SetOptions(merge: true));
 
-      final now = FieldValue.serverTimestamp();
+      tx.set(stockRef, {
+        'totalOnHand': 0,
+        'updatedAt': now,
+      }, SetOptions(merge: true));
 
-      // movement OUT
       tx.set(movementRef, {
-        'type': 'OUT',
-        'outKind': kind,
+        'type': 'CLOSE_LOT',
         'lotId': lotId,
         'buildingId': buildingId,
-        'qty': qty,
-        'saleInfo': kind == 'SALE' ? saleInfo : null,
+        'reason': reason ?? 'MANUAL_CLOSE',
         'createdAt': now,
-        'source': source,
       });
-
-      // stock decrement
-      tx.set(stockRef, {'totalOnHand': FieldValue.increment(-qty), 'updatedAt': now},
-          SetOptions(merge: true));
-
-      // if empty -> deactivate lot
-      if (currentQty == qty) {
-        tx.set(
-          activeRef,
-          {
-            'active': false,
-            'deactivatedAt': now,
-            'deactivatedReason': kind,
-            'updatedAt': now,
-          },
-          SetOptions(merge: true),
-        );
-      }
     });
+  }
+
+  // ===========================================================================
+  // 7. UTILITAIRES & CALCULS
+  // ===========================================================================
+
+  /// Calcul précis de l'âge d'un lot (en semaines et jours)
+  static Map<String, int> computeAge({
+    required DateTime startedAt,
+    required int startAgeWeeks,
+    required int startAgeDays,
+  }) {
+    final diffDays = DateTime.now().difference(startedAt).inDays;
+    final totalStartDays = (startAgeWeeks * 7) + startAgeDays;
+    final totalDays = totalStartDays + diffDays;
+
+    return {
+      'weeks': totalDays ~/ 7,
+      'days': totalDays % 7,
+    };
   }
 }

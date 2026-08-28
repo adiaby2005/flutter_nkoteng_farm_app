@@ -17,7 +17,6 @@ class SubjectOutStrictScreen extends StatefulWidget {
 
 class _SubjectOutStrictScreenState extends State<SubjectOutStrictScreen> {
   final _qtyCtrl = TextEditingController(text: '0');
-
   String _kind = 'SALE'; // SALE | REFORM
 
   // sale info
@@ -86,6 +85,9 @@ class _SubjectOutStrictScreenState extends State<SubjectOutStrictScreen> {
   @override
   Widget build(BuildContext context) {
     final isSale = _kind == 'SALE';
+    final qty = _i(_qtyCtrl);
+    final unitPrice = _i(_unitPriceCtrl);
+    final totalAmount = qty * unitPrice;
 
     return Scaffold(
       appBar: AppBar(
@@ -94,65 +96,136 @@ class _SubjectOutStrictScreenState extends State<SubjectOutStrictScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          DropdownButtonFormField<String>(
-            value: _kind,
-            decoration: const InputDecoration(
-              labelText: "Type de sortie",
-              border: OutlineInputBorder(),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Type de sortie', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: _kind,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'SALE', child: Text("Vente")),
+                      DropdownMenuItem(value: 'REFORM', child: Text("Réforme")),
+                    ],
+                    onChanged: _saving ? null : (v) => setState(() => _kind = v ?? 'SALE'),
+                  ),
+                ],
+              ),
             ),
-            items: const [
-              DropdownMenuItem(value: 'SALE', child: Text("Vente")),
-              DropdownMenuItem(value: 'REFORM', child: Text("Réforme")),
-            ],
-            onChanged: _saving ? null : (v) => setState(() => _kind = v ?? 'SALE'),
           ),
           const SizedBox(height: 12),
 
-          TextField(
-            controller: _qtyCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: "Quantité à sortir",
-              border: OutlineInputBorder(),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Quantité', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: "Nombre de sujets",
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ],
+              ),
             ),
           ),
-
           const SizedBox(height: 12),
 
           if (isSale) ...[
-            TextField(
-              controller: _buyerCtrl,
-              decoration: const InputDecoration(
-                labelText: "Acheteur (optionnel)",
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _unitPriceCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: "Prix unitaire (FCFA)",
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _noteCtrl,
-              decoration: const InputDecoration(
-                labelText: "Note (optionnel)",
-                border: OutlineInputBorder(),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Informations de vente', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _buyerCtrl,
+                      decoration: const InputDecoration(
+                        labelText: "Acheteur (optionnel)",
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _unitPriceCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: "Prix unitaire (FCFA)",
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // ✅ Affichage du montant total
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.green.shade200),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Montant total:',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                          Text(
+                            '$totalAmount FCFA',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: Colors.green.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _noteCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: "Note (optionnel)",
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
 
           const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _saving ? null : _save,
-            icon: _saving
-                ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.exit_to_app),
-            label: Text(_saving ? "Enregistrement..." : "Enregistrer (STRICT)"),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.exit_to_app),
+              label: Text(_saving ? "Enregistrement..." : "Enregistrer"),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.all(16),
+              ),
+            ),
           ),
         ],
       ),

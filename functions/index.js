@@ -1,82 +1,375 @@
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const admin = require("firebase-admin");
+const functions = require('firebase-functions/v1');
+const admin = require('firebase-admin');
 
 admin.initializeApp();
 
-async function assertAdmin(context) {
-  if (!context.auth) {
-    throw new HttpsError("unauthenticated", "Vous devez être connecté.");
-  }
+const db = admin.firestore();
+const FARM_ID = 'farm_nkoteng';
 
-  const callerUid = context.auth.uid;
-  const callerRef = admin.firestore().collection("users").doc(callerUid);
-  const callerSnap = await callerRef.get();
+// ============================================
+// 1. SYNCHRONISATION AUTOMATIQUE DES STOCKS
+// ============================================
+exports.syncFarmGlobalOnBuildingUpdate = functions.firestore
+    .document('farms/{farmId}/stocks_eggs/{documentId}')
+    .onWrite(async (change, context) => {
+        const farmId = context.params.farmId;
+        const documentId = context.params.documentId;
 
-  if (!callerSnap.exists) {
-    throw new HttpsError("permission-denied", "Profil introuvable dans /users/{uid}.");
-  }
+        // Ne traiter que les documents qui commencent par BUILDING_
+        if (!documentId.startsWith('BUILDING_')) {
+            return null;
+        }
 
-  const data = callerSnap.data() || {};
-  if (data.active !== true) {
-    throw new HttpsError("permission-denied", "Compte inactif.");
-  }
-  if (data.role !== "ADMIN") {
-    throw new HttpsError("permission-denied", "Action réservée ADMIN.");
-  }
-}
+        console.log(`🔄 [${new Date().toISOString()}] Déclencheur: ${documentId} modifié`);
 
-function assertRoleValid(role) {
-  const allowed = ["ADMIN", "FERMIER", "VETERINAIRE", "DEPOT"];
-  if (!allowed.includes(role)) {
-    throw new HttpsError("invalid-argument", "Rôle invalide.");
-  }
-}
+        // Petite pause pour laisser le temps à d'autres modifications d'arriver
+        await new Promise(resolve => setTimeout(resolve, 2000));
 
-exports.adminCreateUser = onCall({ region: "europe-west1" }, async (request) => {
-  await assertAdmin(request);
+        try {
+            // Récupérer TOUS les documents BUILDING_
+            const buildingsSnapshot = await admin.firestore()
+                .collection('farms')
+                .doc(farmId)
+                .collection('stocks_eggs')
+                .where(admin.firestore.FieldPath.documentId(), '>=', 'BUILDING_')
+                .where(admin.firestore.FieldPath.documentId(), '<=', 'BUILDING_\uf8ff')
+                .get();
 
-  const data = request.data || {};
-  const email = String(data.email || "").trim().toLowerCase();
-  const password = String(data.password || "");
-  const displayName = String(data.displayName || "").trim();
-  const role = String(data.role || "FERMIER").trim();
-  const active = data.active === true;
+            console.log(`📊 Bâtiments trouvés: ${buildingsSnapshot.size}`);
 
-  if (!email) throw new HttpsError("invalid-argument", "Email obligatoire.");
-  if (!password || password.length < 6) {
-    throw new HttpsError("invalid-argument", "Mot de passe >= 6 caractères obligatoire.");
-  }
-  assertRoleValid(role);
+            // Initialiser les totaux
+            const totalByGrade = {
+                SMALL: 0,
+                MEDIUM: 0,
+                LARGE: 0,
+                XL: 0
+            };
+            let totalBroken = 0;
 
-  try {
-    const userRecord = await admin.auth().createUser({
-      email,
-      password,
-      displayName: displayName || undefined,
-      disabled: !active
+            // Parcourir tous les bâtiments
+            for (const doc of buildingsSnapshot.docs) {
+                const data = doc.data();
+                const eggsByGrade = data.eggsByGrade || {};
+
+                totalByGrade.SMALL += eggsByGrade.SMALL || 0;
+                totalByGrade.MEDIUM += eggsByGrade.MEDIUM || 0;
+                totalByGrade.LARGE += eggsByGrade.LARGE || 0;
+                totalByGrade.XL += eggsByGrade.XL || 0;
+                totalBroken += data.brokenTotalEggs || 0;
+            }
+
+            // Calculer le total
+            const totalGood = totalByGrade.SMALL + totalByGrade.MEDIUM +
+                              totalByGrade.LARGE + totalByGrade.XL;
+
+            console.log(`📊 Totaux calculés:`);
+            console.log(`   - SMALL: ${totalByGrade.SMALL}`);
+            console.log(`   - MEDIUM: ${totalByGrade.MEDIUM}`);
+            console.log(`   - LARGE: ${totalByGrade.LARGE}`);
+            console.log(`   - XL: ${totalByGrade.XL}`);
+            console.log(`   - Total œufs: ${totalGood}`);
+            console.log(`   - Total casses: ${totalBroken}`);
+
+            // Mettre à jour FARM_GLOBAL
+            const farmGlobalRef = admin.firestore()
+                .collection('farms')
+                .doc(farmId)
+                .collection('stocks_eggs')
+                .doc('FARM_GLOBAL');
+
+            await farmGlobalRef.set({
+                eggsByGrade: totalByGrade,
+                goodTotalEggs: totalGood,
+                brokenTotalEggs: totalBroken,
+                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                lastSync: admin.firestore.FieldValue.serverTimestamp(),
+                source: 'cloud_function',
+                buildingsCount: buildingsSnapshot.size
+            }, { merge: true });
+
+            console.log(`✅ FARM_GLOBAL synchronisé: ${totalGood} œufs, ${totalBroken} casses`);
+            return null;
+
+        } catch (error) {
+            console.error(`❌ Erreur synchronisation stock:`, error);
+            return null;
+        }
     });
 
-    const uid = userRecord.uid;
+// ============================================
+// 2. CRÉATION AUTOMATIQUE DE PROFIL UTILISATEUR
+// ============================================
+exports.createUserProfile = functions.auth.user().onCreate(async (user) => {
+  console.log(`👤 Nouvel utilisateur créé: ${user.uid} - ${user.email}`);
 
-    await admin.firestore().collection("users").doc(uid).set(
-      {
-        uid,
-        email,
-        displayName: displayName || null,
-        role,
-        active,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp()
-      },
-      { merge: true }
-    );
+  try {
+    // Vérifier s'il existe une invitation pour cet email
+    const invitesSnapshot = await db
+      .collection('farms')
+      .doc(FARM_ID)
+      .collection('invites')
+      .where('emailLower', '==', user.email?.toLowerCase())
+      .where('used', '==', false)
+      .limit(1)
+      .get();
 
-    return { ok: true, uid };
-  } catch (err) {
-    const code = err && err.code ? String(err.code) : "";
-    if (code.includes("auth/email-already-exists")) {
-      throw new HttpsError("already-exists", "Cet email existe déjà dans Firebase Auth.");
+    let role = 'FERMIER'; // Rôle par défaut
+    let displayName = user.displayName || '';
+    let active = true;
+
+    // Si une invitation existe, utiliser ses paramètres
+    if (!invitesSnapshot.empty) {
+      const inviteDoc = invitesSnapshot.docs[0];
+      const inviteData = inviteDoc.data();
+
+      role = inviteData.role || 'FERMIER';
+      displayName = inviteData.displayName || displayName;
+      active = inviteData.active !== false;
+
+      console.log(`✅ Invitation trouvée: ${inviteDoc.id}, rôle: ${role}`);
+
+      // Marquer l'invitation comme utilisée
+      await inviteDoc.ref.update({
+        used: true,
+        usedAt: admin.firestore.FieldValue.serverTimestamp(),
+        usedByUid: user.uid,
+        usedByEmail: user.email
+      });
+    } else {
+      console.log(`ℹ️ Aucune invitation pour ${user.email}, rôle par défaut: ${role}`);
     }
-    throw new HttpsError("internal", `Erreur création user: ${err && err.message ? err.message : err}`);
+
+    // Créer le profil utilisateur
+    const userProfile = {
+      uid: user.uid,
+      email: user.email,
+      displayName: displayName,
+      role: role,
+      active: active,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      source: 'auth_onCreate',
+      lastLogin: admin.firestore.FieldValue.serverTimestamp(),
+    };
+
+    // Ajouter la photo si disponible
+    if (user.photoURL) {
+      userProfile.photoURL = user.photoURL;
+    }
+
+    // Sauvegarder dans Firestore
+    await db
+      .collection('farms')
+      .doc(FARM_ID)
+      .collection('users')
+      .doc(user.uid)
+      .set(userProfile, { merge: true });
+
+    console.log(`✅ Profil créé pour ${user.uid}`);
+    return null;
+
+  } catch (error) {
+    console.error(`❌ Erreur création profil:`, error);
+    return null;
   }
 });
+
+// ============================================
+// 3. MISE À JOUR DU PROFIL - VERSION CORRIGÉE (SANS BOUCLE INFINIE)
+// ============================================
+exports.updateUserProfile = functions.firestore
+  .document(`farms/{farmId}/users/{userId}`)
+  .onUpdate(async (change, context) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    const userId = context.params.userId;
+
+    console.log(`🔄 Mise à jour profil: ${userId}`);
+
+    // ✅ ÉVITER LA BOUCLE INFINIE
+    // Vérifier si la seule chose qui a changé est updatedAt
+    const beforeUpdatedAt = before.updatedAt ? before.updatedAt.toMillis() : 0;
+    const afterUpdatedAt = after.updatedAt ? after.updatedAt.toMillis() : 0;
+
+    // Créer des copies sans updatedAt pour comparer
+    const beforeWithoutTimestamp = { ...before };
+    const afterWithoutTimestamp = { ...after };
+    delete beforeWithoutTimestamp.updatedAt;
+    delete afterWithoutTimestamp.updatedAt;
+
+    // Si seulement updatedAt a changé, ne rien faire
+    if (JSON.stringify(beforeWithoutTimestamp) === JSON.stringify(afterWithoutTimestamp)) {
+      console.log('⏭️ Ignoré (seulement updatedAt)');
+      return null;
+    }
+
+    // Journaliser les changements importants
+    if (before.role !== after.role) {
+      console.log(`📝 Rôle changé: ${before.role} -> ${after.role}`);
+    }
+    if (before.active !== after.active) {
+      console.log(`📝 Statut actif: ${before.active} -> ${after.active}`);
+    }
+
+    // Mettre à jour le timestamp
+    return change.after.ref.update({
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+  });
+
+// ============================================
+// 4. SUPPRESSION DE PROFIL
+// ============================================
+exports.deleteUserProfile = functions.auth.user().onDelete(async (user) => {
+  console.log(`🗑️ Utilisateur supprimé: ${user.uid}`);
+
+  try {
+    // Option: Marquer comme inactif (plus sûr que la suppression)
+    await db
+      .collection('farms')
+      .doc(FARM_ID)
+      .collection('users')
+      .doc(user.uid)
+      .update({
+        active: false,
+        deletedAt: admin.firestore.FieldValue.serverTimestamp(),
+        deletedBy: 'auth_onDelete'
+      });
+
+    console.log(`✅ Profil marqué inactif pour ${user.uid}`);
+    return null;
+
+  } catch (error) {
+    console.error(`❌ Erreur suppression profil:`, error);
+    return null;
+  }
+});
+
+// ============================================
+// 5. NETTOYAGE DES INVITATIONS EXPIRÉES
+// ============================================
+exports.cleanupExpiredInvites = functions.pubsub
+  .schedule('every 24 hours')
+  .onRun(async (context) => {
+    console.log('🧹 Nettoyage des invitations expirées...');
+
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    try {
+      const expiredInvites = await db
+        .collection('farms')
+        .doc(FARM_ID)
+        .collection('invites')
+        .where('used', '==', false)
+        .where('createdAt', '<', thirtyDaysAgo)
+        .get();
+
+      let count = 0;
+      const batch = db.batch();
+
+      expiredInvites.docs.forEach(doc => {
+        batch.update(doc.ref, {
+          active: false,
+          expiredAt: admin.firestore.FieldValue.serverTimestamp(),
+          expirationNote: 'Auto-cleanup after 30 days'
+        });
+        count++;
+      });
+
+      if (count > 0) {
+        await batch.commit();
+        console.log(`✅ ${count} invitations marquées comme expirées`);
+      } else {
+        console.log('✅ Aucune invitation expirée trouvée');
+      }
+
+    } catch (error) {
+      console.error('❌ Erreur nettoyage invitations:', error);
+    }
+
+    return null;
+  });
+
+// ============================================
+// 6. STATISTIQUES UTILISATEURS
+// ============================================
+exports.getUserStats = functions.https.onCall(async (data, context) => {
+  // Vérifier que l'utilisateur est authentifié
+  if (!context.auth) {
+    throw new functions.https.HttpsError(
+      'unauthenticated',
+      'Vous devez être connecté'
+    );
+  }
+
+  // Vérifier que c'est un admin
+  const callerUid = context.auth.uid;
+  const callerDoc = await db
+    .collection('farms')
+    .doc(FARM_ID)
+    .collection('users')
+    .doc(callerUid)
+    .get();
+
+  if (!callerDoc.exists || callerDoc.data()?.role !== 'ADMIN') {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Accès réservé aux administrateurs'
+    );
+  }
+
+  try {
+    const usersSnapshot = await db
+      .collection('farms')
+      .doc(FARM_ID)
+      .collection('users')
+      .get();
+
+    const stats = {
+      total: usersSnapshot.size,
+      byRole: {},
+      active: 0,
+      inactive: 0
+    };
+
+    usersSnapshot.docs.forEach(doc => {
+      const data = doc.data();
+      const role = data.role || 'FERMIER';
+
+      stats.byRole[role] = (stats.byRole[role] || 0) + 1;
+
+      if (data.active === true) {
+        stats.active++;
+      } else {
+        stats.inactive++;
+      }
+    });
+
+    return stats;
+
+  } catch (error) {
+    throw new functions.https.HttpsError('internal', error.message);
+  }
+});
+
+// ============================================
+// 7. VÉRIFICATION DE SANTÉ (Health Check)
+// ============================================
+exports.healthCheck = functions.https.onRequest(async (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    functions: [
+      'syncFarmGlobalOnBuildingUpdate',
+      'createUserProfile',
+      'updateUserProfile',
+      'deleteUserProfile',
+      'cleanupExpiredInvites',
+      'getUserStats',
+      'healthCheck'
+    ]
+  });
+});
+
+console.log('✅ Toutes les Cloud Functions sont chargées');

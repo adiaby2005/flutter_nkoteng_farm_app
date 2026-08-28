@@ -1,7 +1,7 @@
+// depot_sale_screen.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
-import 'clients_screen.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class DepotSaleScreen extends StatefulWidget {
   final String farmId;
@@ -22,160 +22,153 @@ class DepotSaleScreen extends StatefulWidget {
 class _DepotSaleScreenState extends State<DepotSaleScreen> {
   final _db = FirebaseFirestore.instance;
 
-  bool _loading = false;
-  String? _message;
-  DateTime _selectedDate = DateTime.now();
+  static const _grades = <String>['SMALL', 'MEDIUM', 'LARGE', 'XL'];
 
-  // Client sélectionné
+  // Carton = 12 alvéoles, alvéole = 30 œufs
+  static const int _eggsPerTray = 30;
+  static const int _traysPerCarton = 12;
+  static const int _eggsPerCarton = _eggsPerTray * _traysPerCarton; // 360
+
+  // date iso
+  DateTime _date = DateTime.now();
+
+  String _iso(DateTime d) =>
+      "${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}";
+
+  // Client (dropdown + free text)
   String? _selectedCustomerId;
-  String? _selectedCustomerName;
+  String _selectedCustomerName = "";
+  final _manualCustomerCtrl = TextEditingController();
 
-  // Paiement au moment de la vente
-  bool _takePaymentNow = false;
-  final TextEditingController _paidNowCtrl = TextEditingController(text: "0");
-
-  // Saisie : cartons + prix unitaire/carton (par calibre)
+  // Lignes par calibre: cartons + prix unitaire/carton
   final Map<String, TextEditingController> _cartonsCtrls = {
-    'SMALL': TextEditingController(text: "0"),
-    'MEDIUM': TextEditingController(text: "0"),
-    'LARGE': TextEditingController(text: "0"),
-    'XL': TextEditingController(text: "0"),
+    for (final g in _grades) g: TextEditingController(text: "0")
+  };
+  final Map<String, TextEditingController> _puCtrls = {
+    for (final g in _grades) g: TextEditingController(text: "0")
   };
 
-  final Map<String, TextEditingController> _unitPriceCtrls = {
-    'SMALL': TextEditingController(text: "0"),
-    'MEDIUM': TextEditingController(text: "0"),
-    'LARGE': TextEditingController(text: "0"),
-    'XL': TextEditingController(text: "0"),
-  };
+  // Encaissement au moment de la vente
+  bool _withPayment = false;
+  final _paidCtrl = TextEditingController(text: "0");
 
-  final TextEditingController _noteCtrl = TextEditingController();
-
-  // Stock dépôt (œufs) par grade
-  Map<String, int> _depotEggsByGrade = {'SMALL': 0, 'MEDIUM': 0, 'LARGE': 0, 'XL': 0};
-
-  static const int eggsPerTray = 30;
-  static const int traysPerCarton = 12;
-  static const int eggsPerCarton = eggsPerTray * traysPerCarton; // 360
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
-      _cartonsCtrls[g]!.addListener(_recalc);
-      _unitPriceCtrls[g]!.addListener(_recalc);
-    }
-    _paidNowCtrl.addListener(_recalc);
+    print('🔧 [DEPOT_SALE] ===== INITIALISATION =====');
+    print('🔧 [DEPOT_SALE] farmId: ${widget.farmId}');
+    print('🔧 [DEPOT_SALE] depotId: ${widget.depotId}');
+    print('🔧 [DEPOT_SALE] depotName: ${widget.depotName}');
+
+    // Vérifier le chemin Firestore
+    final testRef = FirebaseFirestore.instance
+        .collection('farms')
+        .doc(widget.farmId)
+        .collection('customers');
+    print('🔧 [DEPOT_SALE] Chemin clients: ${testRef.path}');
+
+    // Vérifier l'utilisateur connecté
+    final user = FirebaseAuth.instance.currentUser;
+    print('🔧 [DEPOT_SALE] Utilisateur connecté: ${user?.uid}');
+    print('🔧 [DEPOT_SALE] =========================');
   }
 
-  @override
-  void dispose() {
-    for (final c in _cartonsCtrls.values) c.dispose();
-    for (final c in _unitPriceCtrls.values) c.dispose();
-    _noteCtrl.dispose();
-    _paidNowCtrl.dispose();
-    super.dispose();
-  }
-
-  void _recalc() {
-    if (!mounted) return;
-    setState(() {});
-  }
-
+  // Helpers
   int _asInt(dynamic v) {
     if (v is int) return v;
     if (v is num) return v.toInt();
-    return 0;
+    return int.tryParse("${v ?? 0}") ?? 0;
   }
 
   Map<String, dynamic> _asMap(dynamic v) {
+    if (v is Map<String, dynamic>) return v;
     if (v is Map) return Map<String, dynamic>.from(v);
     return <String, dynamic>{};
   }
 
-  String _gradeFr(String g) {
-    switch (g) {
-      case 'SMALL':
-        return 'Petit';
-      case 'MEDIUM':
-        return 'Moyen';
-      case 'LARGE':
-        return 'Gros';
-      case 'XL':
-        return 'Très gros';
-      default:
-        return g;
-    }
+  int _i(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
+
+  void _snack(String msg, {bool ok = true}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: ok ? Colors.green : Colors.red,
+      ),
+    );
   }
 
-  String _dateIso(DateTime d) {
-    return "${d.year.toString().padLeft(4, '0')}-"
-        "${d.month.toString().padLeft(2, '0')}-"
-        "${d.day.toString().padLeft(2, '0')}";
+  @override
+  void dispose() {
+    _manualCustomerCtrl.dispose();
+    _paidCtrl.dispose();
+    for (final c in _cartonsCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _puCtrls.values) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(now.year - 3),
-      lastDate: DateTime(now.year + 1),
+      initialDate: _date,
+      firstDate: DateTime(DateTime.now().year - 3),
+      lastDate: DateTime(DateTime.now().year + 1),
     );
-    if (picked != null) setState(() => _selectedDate = picked);
+    if (picked != null) setState(() => _date = picked);
   }
 
-  int _parse(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
-
-  int _availableCartons(int eggs) {
-    final trays = eggs ~/ eggsPerTray;
-    return trays ~/ traysPerCarton;
+  Map<String, int> _ctiFromEggs(int eggs) {
+    if (eggs < 0) eggs = 0;
+    final cartons = eggs ~/ _eggsPerCarton;
+    final rem = eggs % _eggsPerCarton;
+    final trays = rem ~/ _eggsPerTray;
+    final isolated = rem % _eggsPerTray;
+    return {'cartons': cartons, 'trays': trays, 'isolated': isolated};
   }
 
-  String _remainderInfo(int eggs) {
-    final trays = eggs ~/ eggsPerTray;
-    final cartons = trays ~/ traysPerCarton;
-    final traysR = trays % traysPerCarton;
-    final iso = eggs % eggsPerTray;
-    return "Dispo: $cartons c + $traysR a + $iso i";
+  int _lineTotal(String grade) {
+    final cartons = _i(_cartonsCtrls[grade]!);
+    final pu = _i(_puCtrls[grade]!);
+    if (cartons <= 0 || pu <= 0) return 0;
+    return cartons * pu;
   }
 
-  int _lineTotal(String g) {
-    final cartons = _parse(_cartonsCtrls[g]!);
-    final unit = _parse(_unitPriceCtrls[g]!);
-    if (cartons <= 0 || unit <= 0) return 0;
-    return cartons * unit;
-  }
-
-  int _grandTotal() {
-    int t = 0;
-    for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
-      t += _lineTotal(g);
+  int _saleTotal() {
+    int sum = 0;
+    for (final g in _grades) {
+      sum += _lineTotal(g);
     }
-    return t;
+    return sum;
   }
 
-  Map<String, int> _readGoodByGrade(Map<String, dynamic> data) {
-    Map<String, int> readGrades(String key) {
-      final m = _asMap(data[key]);
-      return {
-        'SMALL': _asInt(m['SMALL']),
-        'MEDIUM': _asInt(m['MEDIUM']),
-        'LARGE': _asInt(m['LARGE']),
-        'XL': _asInt(m['XL']),
-      };
+  int _eggsSoldByGrade(String grade) {
+    final cartons = _i(_cartonsCtrls[grade]!);
+    if (cartons <= 0) return 0;
+    return cartons * _eggsPerCarton;
+  }
+
+  Map<String, int> _soldCartonsByGrade() {
+    final out = <String, int>{};
+    for (final g in _grades) {
+      final c = _i(_cartonsCtrls[g]!);
+      out[g] = c < 0 ? 0 : c;
     }
+    return out;
+  }
 
-    final good = readGrades('goodByGrade');
-    final eggs = readGrades('eggsByGrade');
-
-    int pick(String g) {
-      final v = good[g] ?? 0;
-      if (v != 0) return v;
-      return eggs[g] ?? 0;
+  Map<String, int> _unitPriceByGrade() {
+    final out = <String, int>{};
+    for (final g in _grades) {
+      final pu = _i(_puCtrls[g]!);
+      out[g] = pu < 0 ? 0 : pu;
     }
-
-    return {'SMALL': pick('SMALL'), 'MEDIUM': pick('MEDIUM'), 'LARGE': pick('LARGE'), 'XL': pick('XL')};
+    return out;
   }
 
   String _paymentStatus(int total, int paid) {
@@ -186,448 +179,665 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
   }
 
   Future<void> _saveSale() async {
-    setState(() {
-      _loading = true;
-      _message = null;
-    });
+    if (_saving) return;
+
+    final dateIso = _iso(_date);
+    print('🟡 [VENTE] Début enregistrement - Date: $dateIso');
+
+    // client resolution
+    final manualName = _manualCustomerCtrl.text.trim();
+    final hasDropdownCustomer = (_selectedCustomerId != null && _selectedCustomerId!.isNotEmpty);
+    final hasManualCustomer = manualName.isNotEmpty;
+
+    print('🟡 [VENTE] Client dropdown: $hasDropdownCustomer (${_selectedCustomerId})');
+    print('🟡 [VENTE] Client manuel: $hasManualCustomer ($manualName)');
+
+    if (!hasDropdownCustomer && !hasManualCustomer) {
+      _snack("Veuillez sélectionner un client ou saisir un client non enregistré", ok: false);
+      return;
+    }
+
+    // totals
+    final totalAmount = _saleTotal();
+    print('🟡 [VENTE] Total vente: $totalAmount XAF');
+
+    if (totalAmount <= 0) {
+      _snack("Veuillez saisir au moins une ligne de vente (cartons + PU)", ok: false);
+      return;
+    }
+
+    final amountPaid = _withPayment ? _i(_paidCtrl) : 0;
+    print('🟡 [VENTE] Montant encaissé: $amountPaid XAF');
+
+    if (amountPaid < 0) {
+      _snack("Montant encaissé invalide", ok: false);
+      return;
+    }
+    if (amountPaid > totalAmount) {
+      _snack("Encaissement > montant total", ok: false);
+      return;
+    }
+
+    // prepare refs
+    final farmRef = _db.collection('farms').doc(widget.farmId);
+    final depotStockRef = farmRef.collection('stocks_eggs').doc('DEPOT_${widget.depotId}');
+    final saleRef = farmRef.collection('depot_sales').doc();
+    final movementRef = farmRef.collection('egg_movements').doc(saleRef.id);
+
+    // idempotency lock
+    final soldCartons = _soldCartonsByGrade();
+    final prices = _unitPriceByGrade();
+    final uniqueKey = [
+      'DEPOT_SALE',
+      widget.farmId,
+      widget.depotId,
+      dateIso,
+      '${soldCartons['SMALL']}|${soldCartons['MEDIUM']}|${soldCartons['LARGE']}|${soldCartons['XL']}',
+      '${prices['SMALL']}|${prices['MEDIUM']}|${prices['LARGE']}|${prices['XL']}',
+      '$amountPaid',
+      hasDropdownCustomer ? _selectedCustomerId! : manualName,
+    ].join('|');
+
+    final lockRef = farmRef.collection('idempotency').doc(uniqueKey);
+    print('🟡 [VENTE] Clé idempotency: $uniqueKey');
+
+    setState(() => _saving = true);
 
     try {
-      // Validations: cartons >=0, unit>=0
-      for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
-        final cartons = _parse(_cartonsCtrls[g]!);
-        final unit = _parse(_unitPriceCtrls[g]!);
-        if (cartons < 0 || unit < 0) throw Exception("Valeurs négatives interdites.");
-      }
-
-      // Il faut au moins 1 ligne avec cartons>0
-      final hasQty = ['SMALL', 'MEDIUM', 'LARGE', 'XL'].any((g) => _parse(_cartonsCtrls[g]!) > 0);
-      if (!hasQty) throw Exception("Renseigne au moins un nombre de cartons à vendre.");
-
-      // Client: optionnel
-      final customer = {
-        'id': _selectedCustomerId,
-        'name': _selectedCustomerName,
-      };
-
-      final dateIso = _dateIso(_selectedDate);
-
-      final farmRef = _db.collection('farms').doc(widget.farmId);
-      final depotStockRef = farmRef.collection('stocks_eggs').doc("DEPOT_${widget.depotId}");
-      final saleRef = farmRef.collection('egg_movements').doc();
-
-      // Calcul vente en cartons => eggs
-      final soldCartonsByGrade = <String, int>{
-        'SMALL': _parse(_cartonsCtrls['SMALL']!),
-        'MEDIUM': _parse(_cartonsCtrls['MEDIUM']!),
-        'LARGE': _parse(_cartonsCtrls['LARGE']!),
-        'XL': _parse(_cartonsCtrls['XL']!),
-      };
-
-      final unitPriceByGrade = <String, int>{
-        'SMALL': _parse(_unitPriceCtrls['SMALL']!),
-        'MEDIUM': _parse(_unitPriceCtrls['MEDIUM']!),
-        'LARGE': _parse(_unitPriceCtrls['LARGE']!),
-        'XL': _parse(_unitPriceCtrls['XL']!),
-      };
-
-      final lineTotalByGrade = <String, int>{
-        'SMALL': _lineTotal('SMALL'),
-        'MEDIUM': _lineTotal('MEDIUM'),
-        'LARGE': _lineTotal('LARGE'),
-        'XL': _lineTotal('XL'),
-      };
-
-      final totalAmount = _grandTotal();
-      if (totalAmount <= 0) throw Exception("Montant total invalide (vérifie prix/unités).");
-
-      final soldEggsByGrade = <String, int>{
-        'SMALL': soldCartonsByGrade['SMALL']! * eggsPerCarton,
-        'MEDIUM': soldCartonsByGrade['MEDIUM']! * eggsPerCarton,
-        'LARGE': soldCartonsByGrade['LARGE']! * eggsPerCarton,
-        'XL': soldCartonsByGrade['XL']! * eggsPerCarton,
-      };
-
-      // Paiement initial
-      int amountPaid = 0;
-      if (_takePaymentNow) {
-        amountPaid = _parse(_paidNowCtrl);
-        if (amountPaid < 0) throw Exception("Montant encaissé invalide.");
-        if (amountPaid > totalAmount) amountPaid = totalAmount;
-      }
-      final amountDue = totalAmount - amountPaid;
-      final status = _paymentStatus(totalAmount, amountPaid);
-      final paidBool = (status == 'PAID');
-
-      // Validation stock dispo: uniquement cartons entiers possibles
-      for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
-        final eggsAvail = _depotEggsByGrade[g] ?? 0;
-        final cartonsAvail = _availableCartons(eggsAvail);
-        if (soldCartonsByGrade[g]! > cartonsAvail) {
-          throw Exception("Stock insuffisant pour ${_gradeFr(g)} (dispo: $cartonsAvail cartons).");
-        }
-      }
-
       await _db.runTransaction((tx) async {
-        final depotSnap = await tx.get(depotStockRef);
-        final depotData = depotSnap.data() ?? <String, dynamic>{};
-        final depotGoodEggs = _readGoodByGrade(depotData);
+        print('🟡 [VENTE] Début transaction');
 
-        // re-check
-        for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
-          final cartonsAvail = _availableCartons(depotGoodEggs[g] ?? 0);
-          if (soldCartonsByGrade[g]! > cartonsAvail) {
-            throw Exception("Stock insuffisant (rafraîchir).");
+        // lock
+        final lockSnap = await tx.get(lockRef);
+        if (lockSnap.exists) {
+          print('❌ [VENTE] Transaction déjà effectuée (lock exists)');
+          throw Exception("Vente déjà enregistrée (anti-doublon).");
+        }
+
+        // read stock depot
+        final stockSnap = await tx.get(depotStockRef);
+        if (!stockSnap.exists) {
+          print('❌ [VENTE] Document stock dépôt inexistant');
+          throw Exception("Stock dépôt introuvable");
+        }
+
+        final stockData = stockSnap.data()!;
+        print('📊 [VENTE] Stock dépôt avant vente:');
+
+        final eggsByGrade = _asMap(stockData['eggsByGrade']);
+        final storedGoodTotal = _asInt(stockData['goodTotalEggs']);
+
+        for (final g in _grades) {
+          print('   - $g: ${eggsByGrade[g]} œufs');
+        }
+        print('   - Total bons: $storedGoodTotal');
+
+        // validate availability
+        int eggsSoldTotal = 0;
+        final Map<String, int> eggsNeeded = {};
+
+        for (final g in _grades) {
+          final needEggs = _eggsSoldByGrade(g);
+          if (needEggs <= 0) continue;
+
+          final availEggs = _asInt(eggsByGrade[g]);
+          print('🟡 [VENTE] $g: besoin $needEggs, dispo $availEggs');
+
+          if (availEggs < needEggs) {
+            final cti = _ctiFromEggs(availEggs);
+            throw Exception(
+              "Stock insuffisant ($g) : dispo ${cti['cartons']} c / ${cti['trays']} a / ${cti['isolated']} i "
+                  "(${availEggs} œufs) — demandé ${needEggs} œufs (${needEggs ~/ _eggsPerCarton} cartons).",
+            );
+          }
+
+          eggsNeeded[g] = needEggs;
+          eggsSoldTotal += needEggs;
+        }
+
+        if (eggsSoldTotal <= 0) {
+          throw Exception("Aucune quantité vendue.");
+        }
+
+        print('✅ [VENTE] Validation stock OK - Total œufs: $eggsSoldTotal');
+
+        final now = FieldValue.serverTimestamp();
+
+        // payment fields
+        final status = _paymentStatus(totalAmount, amountPaid);
+        final due = totalAmount - amountPaid;
+        print('🟡 [VENTE] Statut paiement: $status, Reste dû: $due');
+
+        // customer payload
+        Map<String, dynamic> customer;
+        if (hasDropdownCustomer) {
+          customer = {
+            'kind': 'REGISTERED',
+            'id': _selectedCustomerId,
+            'name': _selectedCustomerName,
+          };
+          print('🟡 [VENTE] Client enregistré: ${_selectedCustomerName}');
+        } else {
+          customer = {
+            'kind': 'MANUAL',
+            'id': null,
+            'name': manualName,
+          };
+          print('🟡 [VENTE] Client manuel: $manualName');
+        }
+
+        // 1) Update depot stock
+        tx.set(
+          depotStockRef,
+          {'updatedAt': now, 'source': 'depot_sale'},
+          SetOptions(merge: true),
+        );
+
+        final stockUpdates = <String, dynamic>{
+          'goodTotalEggs': FieldValue.increment(-eggsSoldTotal),
+          'updatedAt': now,
+        };
+
+        for (final g in _grades) {
+          final need = eggsNeeded[g] ?? 0;
+          if (need > 0) {
+            stockUpdates['eggsByGrade.$g'] = FieldValue.increment(-need);
           }
         }
 
-        // Update stock (soustraction en œufs)
-        final newDepotGood = <String, int>{
-          'SMALL': (depotGoodEggs['SMALL'] ?? 0) - soldEggsByGrade['SMALL']!,
-          'MEDIUM': (depotGoodEggs['MEDIUM'] ?? 0) - soldEggsByGrade['MEDIUM']!,
-          'LARGE': (depotGoodEggs['LARGE'] ?? 0) - soldEggsByGrade['LARGE']!,
-          'XL': (depotGoodEggs['XL'] ?? 0) - soldEggsByGrade['XL']!,
-        };
+        tx.update(depotStockRef, stockUpdates);
+        print('✅ [VENTE] Stock dépôt mis à jour');
 
-        final nowTs = FieldValue.serverTimestamp();
-
+        // 2) Write sale doc
         tx.set(saleRef, {
+          'farmId': widget.farmId,
+          'depotId': widget.depotId,
+          'depotName': widget.depotName,
           'date': dateIso,
-          'type': 'SALE',
-          'from': {'kind': 'DEPOT', 'id': widget.depotId, 'name': widget.depotName},
-          'customer': customer['name'] == null ? null : customer,
-
-          'soldCartonsByGrade': soldCartonsByGrade,
-          'unitPriceByGrade': unitPriceByGrade,
-          'lineTotalByGrade': lineTotalByGrade,
-          'soldEggsByGrade': soldEggsByGrade,
-          'eggsPerCarton': eggsPerCarton,
-
+          'soldCartonsByGrade': soldCartons,
+          'unitPriceByGrade': prices,
           'totalAmount': totalAmount,
-          'currency': 'XAF',
-
-          // ✅ Paiements / recouvrements
           'amountPaid': amountPaid,
-          'amountDue': amountDue,
-          'paymentStatus': status, // UNPAID | PARTIAL | PAID
-          'paid': paidBool, // compat
-          'lastPaymentAt': amountPaid > 0 ? nowTs : null,
-          'paidAt': paidBool ? nowTs : null,
-          'payments': amountPaid > 0
-              ? [
-            {
-              'amount': amountPaid,
-              'at': nowTs,
-              'method': 'INITIAL',
-              'note': 'Paiement à la vente',
-            }
-          ]
-              : [],
-
-          'note': _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
-          'createdAt': nowTs,
-          'updatedAt': nowTs,
+          'amountDue': due,
+          'paymentStatus': status,
+          'customer': customer,
+          'createdAt': now,
+          'updatedAt': now,
           'source': 'mobile_app',
+          'eggsSoldTotal': eggsSoldTotal,
+          'stockGoodBefore': storedGoodTotal,
+          'stockGoodAfter': storedGoodTotal - eggsSoldTotal,
         });
+        print('✅ [VENTE] Document vente créé: ${saleRef.id}');
 
-        tx.set(depotStockRef, {
-          'kind': 'DEPOT',
-          'locationType': 'DEPOT',
-          'locationId': widget.depotId,
-          'refId': widget.depotId,
-          'goodByGrade': newDepotGood,
-          'eggsByGrade': newDepotGood,
-          'goodTotalEggs': newDepotGood.values.fold<int>(0, (a, b) => a + b),
-          'updatedAt': nowTs,
-        }, SetOptions(merge: true));
+        // 3) Write movement doc
+        tx.set(movementRef, {
+          'type': 'SALE',
+          'date': dateIso,
+          'from': {'kind': 'DEPOT', 'id': widget.depotId, 'name': widget.depotName},
+          'soldCartonsByGrade': soldCartons,
+          'unitPriceByGrade': prices,
+          'totalAmount': totalAmount,
+          'amountPaid': amountPaid,
+          'amountDue': due,
+          'paymentStatus': status,
+          'customer': customer,
+          'createdAt': now,
+          'updatedAt': now,
+          'source': 'mobile_app',
+          'eggsSoldTotal': eggsSoldTotal,
+        });
+        print('✅ [VENTE] Mouvement créé: ${movementRef.id}');
+
+        // 4) lock
+        tx.set(lockRef, {'kind': 'DEPOT_SALE', 'createdAt': now});
+        print('✅ [VENTE] Lock créé');
+
+        print('✅ [VENTE] Transaction réussie !');
       });
 
-      setState(() => _message = "Vente enregistrée ✅");
+      _snack("✅ Vente enregistrée");
+      print('✅ [VENTE] Vente terminée avec succès');
 
-      // reset
-      for (final g in ['SMALL', 'MEDIUM', 'LARGE', 'XL']) {
+      // reset form
+      for (final g in _grades) {
         _cartonsCtrls[g]!.text = "0";
-        _unitPriceCtrls[g]!.text = "0";
+        _puCtrls[g]!.text = "0";
       }
-      _noteCtrl.clear();
-      _takePaymentNow = false;
-      _paidNowCtrl.text = "0";
+      _withPayment = false;
+      _paidCtrl.text = "0";
+      _selectedCustomerId = null;
+      _selectedCustomerName = "";
+      _manualCustomerCtrl.clear();
+      setState(() {});
+
     } catch (e) {
-      setState(() => _message = "Erreur : ${e.toString()}");
+      print('❌ [VENTE] ERREUR: $e');
+      print('❌ [VENTE] Type erreur: ${e.runtimeType}');
+      if (e is FirebaseException) {
+        print('❌ [VENTE] Code Firebase: ${e.code}');
+        print('❌ [VENTE] Message Firebase: ${e.message}');
+      }
+      _snack("❌ $e", ok: false);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _saving = false);
+      print('🟡 [VENTE] Fin enregistrement');
     }
-  }
-
-  Widget _inputRow({
-    required String grade,
-    required int eggsAvail,
-  }) {
-    final cartonsAvail = _availableCartons(eggsAvail);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(_gradeFr(grade), style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            Text(_remainderInfo(eggsAvail), style: const TextStyle(color: Colors.grey)),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _cartonsCtrls[grade],
-                    enabled: !_loading,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: "Cartons à vendre (max $cartonsAvail)",
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: _unitPriceCtrls[grade],
-                    enabled: !_loading,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: "Prix unitaire / carton (XAF)",
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              "Total ligne: ${_lineTotal(grade)} XAF",
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final farmRef = _db.collection('farms').doc(widget.farmId);
-    final depotStockRef = farmRef.collection('stocks_eggs').doc("DEPOT_${widget.depotId}");
-    final customersQuery = farmRef.collection('customers').where('active', isEqualTo: true).orderBy('name');
 
-    final total = _grandTotal();
-    final paidNow = _takePaymentNow ? _parse(_paidNowCtrl) : 0;
-    final paidNowClamped = paidNow > total ? total : paidNow;
-    final dueNow = total - paidNowClamped;
+    final customersStream = farmRef
+        .collection('customers')
+        .where('active', isEqualTo: true)
+        .orderBy('name')
+        .snapshots();
+
+    final depotStockStream =
+    farmRef.collection('stocks_eggs').doc('DEPOT_${widget.depotId}').snapshots();
 
     return Scaffold(
       appBar: AppBar(
-        title: Text("Vente — ${widget.depotName}"),
+        title: Text("Nouvelle vente — ${widget.depotName}"),
         actions: [
-          IconButton(
-            tooltip: "Clients",
-            icon: const Icon(Icons.people),
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (_) => ClientsScreen(farmId: widget.farmId)));
-            },
-          ),
           TextButton.icon(
-            onPressed: _loading ? null : _pickDate,
-            icon: const Icon(Icons.date_range),
-            label: Text(_dateIso(_selectedDate)),
+            onPressed: _pickDate,
+            icon: const Icon(Icons.calendar_month),
+            label: Text(_iso(_date)),
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: ListView(
-          children: [
-            // Client dropdown
-            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: customersQuery.snapshots(),
-              builder: (context, snap) {
-                if (snap.hasError) {
-                  return Text("Erreur clients: ${snap.error}", style: const TextStyle(color: Colors.red));
-                }
-                final docs = snap.data?.docs ?? [];
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: depotStockStream,
+        builder: (context, stockSnap) {
+          final stockData = stockSnap.data?.data() ?? <String, dynamic>{};
+          final eggsByGrade = _asMap(stockData['eggsByGrade']);
+          final goodTotal = _asInt(stockData['goodTotalEggs']);
+          final brokenTotal = _asInt(stockData['brokenTotalEggs']);
 
-                return DropdownButtonFormField<String>(
-                  value: _selectedCustomerId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: "Client (optionnel)",
-                    border: OutlineInputBorder(),
+          return SafeArea(
+            child: LayoutBuilder(
+              builder: (context, c) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: c.maxHeight),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Résumé stock dépôt
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text("Stock dépôt", style: TextStyle(fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 6,
+                                  children: [
+                                    Text("Bons œufs: $goodTotal"),
+                                    Text("Casses: $brokenTotal"),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+
+                        // Client avec logs de débogage
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text("Client", style: TextStyle(fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 10),
+                                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                                  stream: customersStream,
+                                  builder: (context, snap) {
+                                    // 🔍 LOGS DE DÉBOGAGE
+                                    print('🔍 [CLIENTS] ===== DÉBOGAGE CLIENTS =====');
+                                    print('🔍 [CLIENTS] Connection state: ${snap.connectionState}');
+                                    print('🔍 [CLIENTS] Has data: ${snap.hasData}');
+                                    print('🔍 [CLIENTS] Has error: ${snap.hasError}');
+
+                                    if (snap.hasError) {
+                                      print('❌ [CLIENTS] Error: ${snap.error}');
+                                      print('❌ [CLIENTS] Error type: ${snap.error.runtimeType}');
+                                      if (snap.error is FirebaseException) {
+                                        final e = snap.error as FirebaseException;
+                                        print('❌ [CLIENTS] FirebaseException code: ${e.code}');
+                                        print('❌ [CLIENTS] FirebaseException message: ${e.message}');
+                                      }
+                                      return Text('Erreur: ${snap.error}', style: const TextStyle(color: Colors.red));
+                                    }
+
+                                    if (snap.connectionState == ConnectionState.waiting) {
+                                      print('⏳ [CLIENTS] Chargement en cours...');
+                                      return const SizedBox(
+                                        height: 56,
+                                        child: Center(child: CircularProgressIndicator()),
+                                      );
+                                    }
+
+                                    if (!snap.hasData || snap.data!.docs.isEmpty) {
+                                      print('⚠️ [CLIENTS] Aucun client trouvé dans la collection');
+                                      return const Text(
+                                        'Aucun client enregistré. Vous pouvez saisir un client manuellement.',
+                                        style: TextStyle(color: Colors.grey),
+                                      );
+                                    }
+
+                                    final docs = snap.data!.docs;
+                                    print('✅ [CLIENTS] ${docs.length} clients chargés');
+
+                                    // Afficher les IDs des clients pour vérification
+                                    for (int i = 0; i < docs.length; i++) {
+                                      final d = docs[i];
+                                      final data = d.data();
+                                      print('   [CLIENT $i] ID: ${d.id}, Name: ${data['name']}, Phone: ${data['phone']}, Active: ${data['active']}');
+                                    }
+
+                                    // Construire les items du dropdown
+                                    final items = [
+                                      const DropdownMenuItem<String>(
+                                        value: null,
+                                        child: Text('-- Sélectionner un client --'),
+                                      ),
+                                      ...docs.map((d) {
+                                        final data = d.data();
+                                        final name = (data['name'] ?? '').toString();
+                                        final phone = (data['phone'] ?? '').toString();
+                                        final displayName = name.isEmpty ? d.id : name;
+                                        final displayText = phone.isNotEmpty ? '$displayName ($phone)' : displayName;
+
+                                        return DropdownMenuItem<String>(
+                                          value: d.id,
+                                          child: Text(displayText, overflow: TextOverflow.ellipsis),
+                                        );
+                                      }).toList(),
+                                    ];
+
+                                    // Vérifier si la sélection actuelle est toujours valide
+                                    if (_selectedCustomerId != null) {
+                                      final stillExists = docs.any((d) => d.id == _selectedCustomerId);
+                                      if (!stillExists) {
+                                        print('⚠️ [CLIENTS] Client sélectionné ${_selectedCustomerId} n\'existe plus');
+                                        _selectedCustomerId = null;
+                                        _selectedCustomerName = "";
+                                      }
+                                    }
+
+                                    return DropdownButtonFormField<String>(
+                                      value: _selectedCustomerId,
+                                      items: items,
+                                      isExpanded: true,
+                                      decoration: const InputDecoration(
+                                        labelText: "Client enregistré",
+                                        border: OutlineInputBorder(),
+                                        hintText: 'Choisir un client',
+                                      ),
+                                      onChanged: (value) {
+                                        print('🔍 [CLIENTS] Sélection changée: $value');
+                                        setState(() {
+                                          _selectedCustomerId = value;
+                                          if (value == null) {
+                                            _selectedCustomerName = "";
+                                          } else {
+                                            final selectedDoc = docs.firstWhere((d) => d.id == value);
+                                            final data = selectedDoc.data();
+                                            _selectedCustomerName = (data['name'] ?? '').toString();
+                                            print('✅ [CLIENTS] Client sélectionné: ${_selectedCustomerName}');
+                                          }
+                                        });
+                                      },
+                                    );
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _manualCustomerCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: "Client non enregistré (facultatif)",
+                                    border: OutlineInputBorder(),
+                                    hintText: 'Nom du client non enregistré',
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  "Astuce: si vous choisissez un client enregistré, laissez le champ manuel vide.",
+                                  style: TextStyle(color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        // Lignes vente
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text("Détails vente", style: TextStyle(fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 8),
+
+                                ..._grades.map((g) {
+                                  final availEggs = _asInt(eggsByGrade[g]);
+                                  final cti = _ctiFromEggs(availEggs);
+                                  final cartonsAvail = cti['cartons'] ?? 0;
+
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: _inputRow(
+                                      grade: g,
+                                      cartonsAvail: cartonsAvail,
+                                      availEggs: availEggs,
+                                      availCti: cti,
+                                    ),
+                                  );
+                                }),
+
+                                const Divider(height: 18),
+
+                                // Total
+                                Builder(builder: (context) {
+                                  final total = _saleTotal();
+                                  return Row(
+                                    children: [
+                                      const Expanded(
+                                        child: Text(
+                                          "Total vente",
+                                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                        ),
+                                      ),
+                                      Text(
+                                        "$total XAF",
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                      ),
+                                    ],
+                                  );
+                                }),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        // Encaissement
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Switch(
+                                      value: _withPayment,
+                                      onChanged: (v) => setState(() => _withPayment = v),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    const Expanded(
+                                      child: Text("Encaissement lors de la vente"),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                if (_withPayment)
+                                  TextField(
+                                    controller: _paidCtrl,
+                                    keyboardType: TextInputType.number,
+                                    decoration: const InputDecoration(
+                                      labelText: "Montant encaissé (XAF)",
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  )
+                                else
+                                  const Text("Encaissement = 0 (vente à crédit ou recouvrement ultérieur)"),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 14),
+
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: _saving ? null : _saveSale,
+                            icon: _saving
+                                ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                                : const Icon(Icons.save),
+                            label: Text(_saving ? "Enregistrement..." : "Enregistrer la vente"),
+                          ),
+                        ),
+
+                        const SizedBox(height: 18),
+                      ],
+                    ),
                   ),
-                  items: [
-                    const DropdownMenuItem<String>(
-                      value: null,
-                      child: Text("— Client comptant / non renseigné —"),
-                    ),
-                    ...docs.map((d) {
-                      final name = (d.data()['name'] ?? d.id).toString();
-                      return DropdownMenuItem<String>(
-                        value: d.id,
-                        child: Text(name),
-                      );
-                    }),
-                  ],
-                  onChanged: _loading
-                      ? null
-                      : (v) {
-                    if (v == null) {
-                      setState(() {
-                        _selectedCustomerId = null;
-                        _selectedCustomerName = null;
-                      });
-                      return;
-                    }
-                    final doc = docs.firstWhere((x) => x.id == v);
-                    setState(() {
-                      _selectedCustomerId = v;
-                      _selectedCustomerName = (doc.data()['name'] ?? doc.id).toString();
-                    });
-                  },
                 );
               },
             ),
+          );
+        },
+      ),
+    );
+  }
 
-            const SizedBox(height: 12),
+  Widget _inputRow({
+    required String grade,
+    required int cartonsAvail,
+    required int availEggs,
+    required Map<String, int> availCti,
+  }) {
+    final cartonsCtrl = _cartonsCtrls[grade]!;
+    final puCtrl = _puCtrls[grade]!;
 
-            // Stock dépôt + inputs
-            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: depotStockRef.snapshots(),
-              builder: (context, snap) {
-                if (snap.hasError) {
-                  return Text("Erreur stock: ${snap.error}", style: const TextStyle(color: Colors.red));
-                }
-                if (!snap.hasData) return const LinearProgressIndicator();
+    final lineTotal = _lineTotal(grade);
 
-                final data = snap.data!.data() ?? <String, dynamic>{};
-                final eggsByGrade = _readGoodByGrade(data);
-
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-                  if (eggsByGrade.toString() != _depotEggsByGrade.toString()) {
-                    setState(() => _depotEggsByGrade = eggsByGrade);
-                  }
-                });
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.inventory_2_outlined),
-                        title: const Text("Stock disponible (cartons entiers)"),
-                        subtitle: Text(
-                          "Petit: ${_availableCartons(eggsByGrade['SMALL'] ?? 0)} • "
-                              "Moyen: ${_availableCartons(eggsByGrade['MEDIUM'] ?? 0)} • "
-                              "Gros: ${_availableCartons(eggsByGrade['LARGE'] ?? 0)} • "
-                              "Très gros: ${_availableCartons(eggsByGrade['XL'] ?? 0)}",
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _inputRow(grade: 'SMALL', eggsAvail: eggsByGrade['SMALL'] ?? 0),
-                    _inputRow(grade: 'MEDIUM', eggsAvail: eggsByGrade['MEDIUM'] ?? 0),
-                    _inputRow(grade: 'LARGE', eggsAvail: eggsByGrade['LARGE'] ?? 0),
-                    _inputRow(grade: 'XL', eggsAvail: eggsByGrade['XL'] ?? 0),
-                  ],
-                );
-              },
-            ),
-
-            const Divider(height: 28),
-
-            // Paiement
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text("Encaisser maintenant ?"),
-                      subtitle: const Text("Cocher pour enregistrer un paiement initial (partiel ou total)."),
-                      value: _takePaymentNow,
-                      onChanged: _loading
-                          ? null
-                          : (v) {
-                        setState(() {
-                          _takePaymentNow = v;
-                          if (v) {
-                            // suggestion: préremplir avec total si c'était 0
-                            if (_parse(_paidNowCtrl) <= 0 && _grandTotal() > 0) {
-                              _paidNowCtrl.text = _grandTotal().toString();
-                            }
-                          } else {
-                            _paidNowCtrl.text = "0";
-                          }
-                        });
-                      },
-                    ),
-                    if (_takePaymentNow) ...[
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _paidNowCtrl,
-                        enabled: !_loading,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: "Montant encaissé (XAF)",
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        "Reste à payer: $dueNow XAF",
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ],
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    grade,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
                 ),
-              ),
+                Text(
+                  "$lineTotal XAF",
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+
+            // Stock info (CTI)
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                Text(
+                  "Stock: ${availCti['cartons']} c / ${availCti['trays']} a / ${availCti['isolated']} i",
+                  style: const TextStyle(color: Colors.grey),
+                ),
+                Text(
+                  "(${availEggs} œufs)",
+                  style: const TextStyle(color: Colors.grey),
+                ),
+              ],
             ),
 
             const SizedBox(height: 10),
 
-            TextField(
-              controller: _noteCtrl,
-              enabled: !_loading,
-              decoration: const InputDecoration(
-                labelText: "Note (optionnel)",
-                border: OutlineInputBorder(),
-              ),
-            ),
+            // Inputs
+            LayoutBuilder(
+              builder: (context, c) {
+                final isNarrow = c.maxWidth < 420;
 
-            const SizedBox(height: 12),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.calculate),
-                title: const Text("Montant total"),
-                trailing: Text(
-                  "$total XAF",
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ),
+                final cartonsField = TextField(
+                  controller: cartonsCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: "Cartons vendus",
+                    helperText: "Max: $cartonsAvail",
+                    border: const OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                );
 
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _loading ? null : _saveSale,
-              icon: const Icon(Icons.save),
-              label: Text(_loading ? "Enregistrement..." : "Enregistrer la vente"),
-            ),
+                final puField = TextField(
+                  controller: puCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: "PU / carton (XAF)",
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                );
 
-            const SizedBox(height: 12),
-            if (_message != null)
-              Text(
-                _message!,
-                style: TextStyle(color: _message!.startsWith("Erreur") ? Colors.red : Colors.green),
-              ),
+                if (isNarrow) {
+                  return Column(
+                    children: [
+                      cartonsField,
+                      const SizedBox(height: 10),
+                      puField,
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: cartonsField),
+                    const SizedBox(width: 10),
+                    Expanded(child: puField),
+                  ],
+                );
+              },
+            ),
           ],
         ),
       ),

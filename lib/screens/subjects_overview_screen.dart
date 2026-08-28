@@ -31,7 +31,6 @@ class SubjectsOverviewScreen extends StatelessWidget {
 
           final activeDocs = activeSnap.data!.docs.where((d) => d.data()['active'] == true).toList();
 
-          // Map buildingId -> activeLot
           final activeByBuilding = <String, Map<String, dynamic>>{};
           for (final d in activeDocs) {
             activeByBuilding[d.id] = d.data();

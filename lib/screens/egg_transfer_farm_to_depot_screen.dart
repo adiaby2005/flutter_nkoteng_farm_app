@@ -1,6 +1,7 @@
-// lib/screens/egg_transfer_farm_to_depot_screen.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../services/egg_stock_sync_service.dart';
+import '../services/transfer_service.dart';
 
 class EggTransferFarmToDepotScreen extends StatefulWidget {
   final String farmId;
@@ -13,468 +14,239 @@ class EggTransferFarmToDepotScreen extends StatefulWidget {
 class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScreen> {
   final _db = FirebaseFirestore.instance;
 
-  static const List<String> _grades = ['SMALL', 'MEDIUM', 'LARGE', 'XL'];
-
-  bool _loading = false;
-  String? _message;
+  static const _grades = <String>['SMALL', 'MEDIUM', 'LARGE', 'XL'];
 
   String? _selectedDepotId;
   String? _selectedDepotName;
 
-  // CTI inputs for GOOD eggs per grade
-  final Map<String, TextEditingController> _goodCartons = {
-    'SMALL': TextEditingController(text: '0'),
-    'MEDIUM': TextEditingController(text: '0'),
-    'LARGE': TextEditingController(text: '0'),
-    'XL': TextEditingController(text: '0'),
+  final Map<String, TextEditingController> _cartonsCtrls = {
+    for (final g in _grades) g: TextEditingController(),
   };
-  final Map<String, TextEditingController> _goodTrays = {
-    'SMALL': TextEditingController(text: '0'),
-    'MEDIUM': TextEditingController(text: '0'),
-    'LARGE': TextEditingController(text: '0'),
-    'XL': TextEditingController(text: '0'),
+  final Map<String, TextEditingController> _traysCtrls = {
+    for (final g in _grades) g: TextEditingController(),
   };
-  final Map<String, TextEditingController> _goodIsolated = {
-    'SMALL': TextEditingController(text: '0'),
-    'MEDIUM': TextEditingController(text: '0'),
-    'LARGE': TextEditingController(text: '0'),
-    'XL': TextEditingController(text: '0'),
+  final Map<String, TextEditingController> _isolatedCtrls = {
+    for (final g in _grades) g: TextEditingController(),
   };
 
-  // Broken total (no grades)
-  final TextEditingController _brokenCartonsCtrl = TextEditingController(text: '0');
-  final TextEditingController _brokenTraysCtrl = TextEditingController(text: '0');
-  final TextEditingController _brokenIsolatedCtrl = TextEditingController(text: '0');
+  final TextEditingController _brokenTotalCtrl = TextEditingController(text: '0');
 
-  final TextEditingController _noteCtrl = TextEditingController();
+  bool _saving = false;
+  bool _loadingStock = true;
+  bool _syncing = false;
 
-  // Stock cache (farm global)
-  Map<String, int> _farmGoodByGrade = {'SMALL': 0, 'MEDIUM': 0, 'LARGE': 0, 'XL': 0};
+  // Stock ferme (FARM_GLOBAL)
+  Map<String, int> _farmGoodByGrade = {for (final g in _grades) g: 0};
   int _farmGoodTotal = 0;
   int _farmBrokenTotal = 0;
+  String _lastSync = 'Inconnue';
 
-  @override
-  void initState() {
-    super.initState();
-    _loadFarmStock(server: false);
-  }
+  static const int _eggsPerTray = 30;
+  static const int _traysPerCarton = 12;
 
-  @override
-  void dispose() {
-    for (final c in _goodCartons.values) c.dispose();
-    for (final c in _goodTrays.values) c.dispose();
-    for (final c in _goodIsolated.values) c.dispose();
-    _brokenCartonsCtrl.dispose();
-    _brokenTraysCtrl.dispose();
-    _brokenIsolatedCtrl.dispose();
-    _noteCtrl.dispose();
-    super.dispose();
+  int _asInt(dynamic v) => (v is num) ? v.toInt() : int.tryParse('${v ?? 0}') ?? 0;
+  Map<String, dynamic> _asMap(dynamic v) => (v is Map<String, dynamic>) ? v : <String, dynamic>{};
+
+  int _eggsFromCTI({required int cartons, required int trays, required int isolated}) {
+    return cartons * _traysPerCarton * _eggsPerTray + trays * _eggsPerTray + isolated;
   }
 
   DocumentReference<Map<String, dynamic>> get _farmRef =>
       _db.collection('farms').doc(widget.farmId);
 
-  DocumentReference<Map<String, dynamic>> get _farmGlobalStockRef =>
+  DocumentReference<Map<String, dynamic>> get _farmGlobalRef =>
       _farmRef.collection('stocks_eggs').doc('FARM_GLOBAL');
 
-  String _gradeFr(String g) {
-    switch (g) {
-      case 'SMALL':
-        return 'Petit';
-      case 'MEDIUM':
-        return 'Moyen';
-      case 'LARGE':
-        return 'Gros';
-      case 'XL':
-        return 'XL';
-      default:
-        return g;
-    }
+  CollectionReference<Map<String, dynamic>> get _depotsCol =>
+      _farmRef.collection('depots');
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFarmStock();
   }
 
-  int _asInt(dynamic v) {
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse('${v ?? 0}') ?? 0;
+  @override
+  void dispose() {
+    for (final c in _cartonsCtrls.values) c.dispose();
+    for (final c in _traysCtrls.values) c.dispose();
+    for (final c in _isolatedCtrls.values) c.dispose();
+    _brokenTotalCtrl.dispose();
+    super.dispose();
   }
 
-  Map<String, dynamic> _asMap(dynamic v) {
-    if (v is Map) return Map<String, dynamic>.from(v);
-    return <String, dynamic>{};
-  }
-
-  int _parse(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
-
-  // 1 alvéole = 30 oeufs ; 1 carton = 12 alvéoles
-  static const int _eggsPerTray = 30;
-  static const int _traysPerCarton = 12;
-
-  int _eggsFromCTI({required int cartons, required int trays, required int isolated}) {
-    return ((cartons * _traysPerCarton + trays) * _eggsPerTray) + isolated;
-  }
-
-  Map<String, int> _ctiFromEggs(int eggs) {
-    if (eggs < 0) eggs = 0;
-    final perCarton = _traysPerCarton * _eggsPerTray;
-    final cartons = eggs ~/ perCarton;
-    final rem1 = eggs % perCarton;
-    final trays = rem1 ~/ _eggsPerTray;
-    final isolated = rem1 % _eggsPerTray;
-    return {'cartons': cartons, 'trays': trays, 'isolated': isolated};
-  }
-
-  void _validateCTI({required String label, required int cartons, required int trays, required int isolated}) {
-    if (cartons < 0 || trays < 0 || isolated < 0) {
-      throw Exception("$label : valeurs négatives interdites.");
-    }
-    if (trays > 11) {
-      throw Exception("$label : alvéoles doit être entre 0 et 11 (par carton).");
-    }
-    if (isolated > 29) {
-      throw Exception("$label : œufs isolés doit être entre 0 et 29.");
-    }
-  }
-
-  int _goodEggsForGrade(String g) {
-    return _eggsFromCTI(
-      cartons: _parse(_goodCartons[g]!),
-      trays: _parse(_goodTrays[g]!),
-      isolated: _parse(_goodIsolated[g]!),
-    );
-  }
-
-  int _brokenEggsTotal() {
-    return _eggsFromCTI(
-      cartons: _parse(_brokenCartonsCtrl),
-      trays: _parse(_brokenTraysCtrl),
-      isolated: _parse(_brokenIsolatedCtrl),
-    );
-  }
-
-  Future<void> _loadFarmStock({required bool server}) async {
+  Future<void> _loadFarmStock() async {
+    setState(() => _loadingStock = true);
     try {
-      final snap = await _farmGlobalStockRef.get(GetOptions(
-        source: server ? Source.server : Source.serverAndCache,
-      ));
+      final snap = await _farmGlobalRef.get();
       final data = snap.data() ?? <String, dynamic>{};
 
       final eggsByGrade = _asMap(data['eggsByGrade']);
-      final goodTotal = _asInt(data['goodTotalEggs']);
-      final brokenTotal = _asInt(data['brokenTotalEggs']);
 
-      final map = <String, int>{
-        'SMALL': _asInt(eggsByGrade['SMALL']),
-        'MEDIUM': _asInt(eggsByGrade['MEDIUM']),
-        'LARGE': _asInt(eggsByGrade['LARGE']),
-        'XL': _asInt(eggsByGrade['XL']),
-      };
+      final lastSync = data['lastSync'] as Timestamp?;
+      _lastSync = lastSync != null
+          ? '${lastSync.toDate().day}/${lastSync.toDate().month} ${lastSync.toDate().hour}:${lastSync.toDate().minute}'
+          : 'Jamais';
 
-      if (!mounted) return;
       setState(() {
-        _farmGoodByGrade = map;
-        _farmGoodTotal = goodTotal;
-        _farmBrokenTotal = brokenTotal;
+        _farmGoodByGrade = {
+          for (final g in _grades) g: _asInt(eggsByGrade[g])
+        };
+        _farmGoodTotal = _asInt(data['goodTotalEggs']);
+        if (_farmGoodTotal == 0) {
+          _farmGoodTotal = _farmGoodByGrade.values.fold(0, (a, b) => a + b);
+        }
+        _farmBrokenTotal = _asInt(data['brokenTotalEggs']);
       });
-    } catch (_) {
-      // ne bloque pas l'écran
+    } catch (e) {
+      _showError('Erreur chargement stock: $e');
+    } finally {
+      if (mounted) setState(() => _loadingStock = false);
     }
   }
 
-  void _snack(String msg, {bool ok = false}) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: ok ? Colors.green : Colors.red,
-      ),
-    );
-  }
-
-  String _transferLockId(String depotId, String payloadHash) =>
-      ['EGG_TRANSFER_FARM_TO_DEPOT', widget.farmId, depotId, payloadHash].join('|');
-
-  Future<void> _saveTransfer() async {
-    setState(() {
-      _loading = true;
-      _message = null;
-    });
+  Future<void> _syncStocks() async {
+    setState(() => _syncing = true);
 
     try {
-      final depotId = _selectedDepotId;
-      final depotName = _selectedDepotName;
+      final result = await EggStockSyncService.syncFarmGlobal();
+      await _loadFarmStock();
 
-      if (depotId == null || depotId.isEmpty) {
-        throw Exception("Veuillez sélectionner un dépôt.");
-      }
-
-      // Validate inputs
-      for (final g in _grades) {
-        _validateCTI(
-          label: "Bons (${_gradeFr(g)})",
-          cartons: _parse(_goodCartons[g]!),
-          trays: _parse(_goodTrays[g]!),
-          isolated: _parse(_goodIsolated[g]!),
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result['success'] == true
+                ? '✅ ${result['message'] ?? 'Synchronisation réussie'}'
+                : '❌ Erreur: ${result['error']}'),
+            backgroundColor: result['success'] == true ? Colors.green : Colors.red,
+          ),
         );
       }
-      _validateCTI(
-        label: "Casses",
-        cartons: _parse(_brokenCartonsCtrl),
-        trays: _parse(_brokenTraysCtrl),
-        isolated: _parse(_brokenIsolatedCtrl),
-      );
-
-      // Build eggs to transfer
-      final goodOutByGrade = <String, int>{
-        'SMALL': _goodEggsForGrade('SMALL'),
-        'MEDIUM': _goodEggsForGrade('MEDIUM'),
-        'LARGE': _goodEggsForGrade('LARGE'),
-        'XL': _goodEggsForGrade('XL'),
-      };
-      final goodOutTotal = goodOutByGrade.values.fold<int>(0, (a, b) => a + b);
-      final brokenOutTotal = _brokenEggsTotal();
-
-      if (goodOutTotal == 0 && brokenOutTotal == 0) {
-        throw Exception("Aucune quantité saisie.");
-      }
-
-      // Prepare refs
-      final farmGlobalRef = _farmGlobalStockRef;
-      final depotStockRef = _farmRef.collection('stocks_eggs').doc('DEPOT_$depotId');
-      final movementRef = _farmRef.collection('egg_movements').doc();
-
-      // Idempotency lock based on payload (simple & stable)
-      final payloadHash = [
-        DateTime.now().toIso8601String().substring(0, 10), // day
-        goodOutByGrade['SMALL'],
-        goodOutByGrade['MEDIUM'],
-        goodOutByGrade['LARGE'],
-        goodOutByGrade['XL'],
-        brokenOutTotal,
-        depotId,
-      ].join('_');
-
-      final lockRef = _farmRef.collection('idempotency').doc(_transferLockId(depotId, payloadHash));
-
-      await _db.runTransaction((tx) async {
-        // ✅ IMPORTANT: all reads first
-        final lockSnap = await tx.get(lockRef);
-        if (lockSnap.exists) return;
-
-        final farmSnap = await tx.get(farmGlobalRef);
-        final depotSnap = await tx.get(depotStockRef);
-
-        final farmData = farmSnap.data() ?? <String, dynamic>{};
-        final farmEggsByGrade = _asMap(farmData['eggsByGrade']);
-
-        int farmGood(String g) => _asInt(farmEggsByGrade[g]);
-        final farmGoodTotal = _asInt(farmData['goodTotalEggs']);
-        final farmBrokenTotal = _asInt(farmData['brokenTotalEggs']);
-
-        // Validate availability (farm)
-        for (final g in _grades) {
-          final want = goodOutByGrade[g] ?? 0;
-          final have = farmGood(g);
-          if (want > have) {
-            throw Exception("Stock ferme insuffisant (${_gradeFr(g)}) : $have dispo, $want demandé.");
-          }
-        }
-        if (brokenOutTotal > farmBrokenTotal) {
-          throw Exception("Stock ferme insuffisant (cassés) : $farmBrokenTotal dispo, $brokenOutTotal demandé.");
-        }
-
-        final now = FieldValue.serverTimestamp();
-
-        // ---- Update FARM_GLOBAL (decrement)
-        final Map<String, dynamic> farmUpdates = {
-          'updatedAt': now,
-          'source': 'farm_to_depot_transfer',
-          'computedFrom': 'MOVEMENTS', // optionnel, indicatif
-          'goodTotalEggs': FieldValue.increment(-goodOutTotal),
-          'brokenTotalEggs': FieldValue.increment(-brokenOutTotal),
-        };
-        for (final g in _grades) {
-          final v = goodOutByGrade[g] ?? 0;
-          if (v != 0) {
-            farmUpdates['eggsByGrade.$g'] = FieldValue.increment(-v);
-          }
-        }
-        tx.set(farmGlobalRef, {'updatedAt': now}, SetOptions(merge: true));
-        tx.update(farmGlobalRef, farmUpdates);
-
-        // ---- Update DEPOT stock (increment)
-        final Map<String, dynamic> depotUpdates = {
-          'updatedAt': now,
-          'source': 'farm_to_depot_transfer',
-          'depotId': depotId,
-          'goodTotalEggs': FieldValue.increment(goodOutTotal),
-          'brokenTotalEggs': FieldValue.increment(brokenOutTotal),
-        };
-        for (final g in _grades) {
-          final v = goodOutByGrade[g] ?? 0;
-          if (v != 0) {
-            depotUpdates['eggsByGrade.$g'] = FieldValue.increment(v);
-          }
-        }
-        tx.set(depotStockRef, {'updatedAt': now}, SetOptions(merge: true));
-        // depotSnap is read above (ok) even if doc doesn't exist yet; update requires existence -> so use set(merge)
-        tx.set(depotStockRef, depotUpdates, SetOptions(merge: true));
-
-        // ---- Movement doc (for receipt dropdown on depot side)
-        tx.set(movementRef, {
-          'type': 'TRANSFER_FARM_TO_DEPOT',
-          'status': 'SENT', // réception fera un lock et/ou un mouvement RECEIPT
-          'date': DateTime.now().toIso8601String().substring(0, 10),
-          'from': {
-            'kind': 'FARM',
-            'farmId': widget.farmId,
-          },
-          'to': {
-            'kind': 'DEPOT',
-            'depotId': depotId,
-            'depotName': depotName ?? depotId,
-          },
-          'goodOutByGrade': goodOutByGrade,
-          'goodOutTotalEggs': goodOutTotal,
-          'brokenOut': {
-            'totalBrokenEggs': brokenOutTotal,
-          },
-          'note': _noteCtrl.text.trim(),
-          'createdAt': now,
-          'source': 'mobile_app',
-        });
-
-        // ---- Lock
-        tx.set(lockRef, {
-          'kind': 'EGG_TRANSFER_FARM_TO_DEPOT',
-          'createdAt': now,
-        });
-      });
-
-      // reload stock server
-      await _loadFarmStock(server: true);
-
-      // reset inputs
-      for (final g in _grades) {
-        _goodCartons[g]!.text = '0';
-        _goodTrays[g]!.text = '0';
-        _goodIsolated[g]!.text = '0';
-      }
-      _brokenCartonsCtrl.text = '0';
-      _brokenTraysCtrl.text = '0';
-      _brokenIsolatedCtrl.text = '0';
-      _noteCtrl.clear();
-
-      if (!mounted) return;
-      setState(() {
-        _message = "✅ Transfert enregistré";
-      });
-      _snack("✅ Transfert enregistré", ok: true);
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _message = "❌ ${e.toString()}";
-      });
-      _snack("❌ ${e.toString()}");
+      _showError('Erreur synchronisation: $e');
     } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
-  Widget _kv(String k, String v) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('$k : ', style: const TextStyle(fontWeight: FontWeight.w600)),
-        Text(v),
-      ],
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: Colors.red)
     );
   }
 
-  Widget _ctiInputs(String grade) {
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _goodCartons[grade],
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Cartons',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: TextField(
-            controller: _goodTrays[grade],
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Alvéoles',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: TextField(
-            controller: _goodIsolated[grade],
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Isolés',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-      ],
-    );
+  int _readCtrl(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
+
+  int? _readIsolatedValidated(TextEditingController c) {
+    final raw = c.text.trim();
+    if (raw.isEmpty) return 0;
+    final v = int.tryParse(raw);
+    if (v == null) return null;
+    if (v < 0 || v > 29) return null;
+    return v;
   }
 
-  Widget _brokenInputs() {
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _brokenCartonsCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Cartons',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: TextField(
-            controller: _brokenTraysCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Alvéoles',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: TextField(
-            controller: _brokenIsolatedCtrl,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Isolés',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-      ],
-    );
+  Map<String, int>? _computeGoodOutByGrade() {
+    final out = <String, int>{};
+    for (final g in _grades) {
+      final cartons = _readCtrl(_cartonsCtrls[g]!);
+      final trays = _readCtrl(_traysCtrls[g]!);
+      final isolated = _readIsolatedValidated(_isolatedCtrls[g]!);
+      if (isolated == null) return null;
+
+      final eggs = _eggsFromCTI(cartons: cartons, trays: trays, isolated: isolated);
+      out[g] = eggs;
+    }
+    return out;
   }
 
-  Widget _gradeCard(String grade) {
-    final farmEggs = _farmGoodByGrade[grade] ?? 0;
-    final cti = _ctiFromEggs(farmEggs);
+  Future<void> _submitTransfer() async {
+    if (_selectedDepotId == null) {
+      _showError("Choisissez un dépôt.");
+      return;
+    }
+
+    final goodOutByGrade = _computeGoodOutByGrade();
+    if (goodOutByGrade == null) {
+      _showError("Isolés doivent être entre 0 et 29.");
+      return;
+    }
+
+    final brokenOut = _asInt(int.tryParse(_brokenTotalCtrl.text.trim()) ?? 0);
+    if (brokenOut < 0) {
+      _showError("Casses: valeur invalide.");
+      return;
+    }
+
+    final goodTotalOut = goodOutByGrade.values.fold<int>(0, (a, b) => a + b);
+
+    if (goodTotalOut <= 0 && brokenOut <= 0) {
+      _showError("Aucune quantité à transférer.");
+      return;
+    }
+
+    // Vérification par grade avec FARM_GLOBAL
+    for (final g in _grades) {
+      final out = goodOutByGrade[g] ?? 0;
+      final dispo = _farmGoodByGrade[g] ?? 0;
+      if (out > dispo) {
+        _showError("Stock insuffisant pour $g. Dispo: $dispo, demandé: $out");
+        return;
+      }
+    }
+
+    if (brokenOut > _farmBrokenTotal) {
+      _showError("Stock casses insuffisant. Dispo: $_farmBrokenTotal, demandé: $brokenOut");
+      return;
+    }
+
+    setState(() => _saving = true);
+
+    try {
+      // Utiliser le service de transfert
+      final result = await TransferService.transferToDepot(
+        depotId: _selectedDepotId!,
+        depotName: _selectedDepotName ?? _selectedDepotId!,
+        goodOutByGrade: goodOutByGrade,
+        brokenOut: brokenOut,
+      );
+
+      if (!mounted) return;
+
+      if (result['success'] == true) {
+        // Recharger le stock
+        await _loadFarmStock();
+        _clearInputs();
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('✅ Transfert effectué avec succès')),
+        );
+      } else {
+        _showError('Erreur: ${result['error']}');
+      }
+    } catch (e) {
+      _showError('Erreur transfert: $e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _clearInputs() {
+    for (final g in _grades) {
+      _cartonsCtrls[g]!.clear();
+      _traysCtrls[g]!.clear();
+      _isolatedCtrls[g]!.clear();
+    }
+    _brokenTotalCtrl.text = '0';
+  }
+
+  Widget _gradeInputBlock(String grade) {
+    final dispoGood = _farmGoodByGrade[grade] ?? 0;
+    final cartons = dispoGood ~/ (_traysPerCarton * _eggsPerTray);
+    final rest = dispoGood % (_traysPerCarton * _eggsPerTray);
+    final trays = rest ~/ _eggsPerTray;
+    final isolated = rest % _eggsPerTray;
 
     return Card(
       child: Padding(
@@ -482,40 +254,57 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_gradeFr(grade), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text(
-              "Stock ferme dispo : ${cti['cartons']} carton(s) / ${cti['trays']} alvéole(s) / ${cti['isolated']} isolé(s) (≈ $farmEggs œufs)",
-              style: TextStyle(color: Colors.grey.shade700),
+            Text(grade, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            Container(
+              padding: const EdgeInsets.all(8),
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                'Stock ferme: $cartons c / $trays a / $isolated i ($dispoGood œufs)',
+                style: const TextStyle(fontWeight: FontWeight.w500),
+              ),
             ),
-            const SizedBox(height: 10),
-            _ctiInputs(grade),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _brokenCard() {
-    final cti = _ctiFromEggs(_farmBrokenTotal);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Casses (total)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text(
-              "Stock ferme dispo : ${cti['cartons']} carton(s) / ${cti['trays']} alvéole(s) / ${cti['isolated']} isolé(s) (≈ $_farmBrokenTotal œufs)",
-              style: TextStyle(color: Colors.grey.shade700),
-            ),
-            const SizedBox(height: 10),
-            _brokenInputs(),
-            const SizedBox(height: 8),
-            Text(
-              "NB: les casses ne sont pas ventilées par calibre (logique finale).",
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _cartonsCtrls[grade],
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Cartons',
+                      hintText: '0',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _traysCtrls[grade],
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Alvéoles',
+                      hintText: '0',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _isolatedCtrls[grade],
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Isolés (0-29)',
+                      hintText: '0',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -525,18 +314,20 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
 
   @override
   Widget build(BuildContext context) {
-    final goodSumMap = _farmGoodByGrade.values.fold<int>(0, (a, b) => a + b);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Transfert Ferme → Dépôt'),
         actions: [
           IconButton(
-            tooltip: 'Actualiser stock (serveur)',
-            onPressed: () async {
-              await _loadFarmStock(server: true);
-              _snack("Stock ferme actualisé ✅", ok: true);
-            },
+            tooltip: 'Synchroniser',
+            onPressed: _syncing ? null : _syncStocks,
+            icon: _syncing
+                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.sync),
+          ),
+          IconButton(
+            tooltip: 'Actualiser',
+            onPressed: _loadingStock ? null : _loadFarmStock,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -545,29 +336,21 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
         padding: const EdgeInsets.all(12),
         children: [
           Card(
+            color: Colors.green.shade50,
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Résumé stock ferme', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  const Text('Stock ferme', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text('Dernière synchro: $_lastSync', style: const TextStyle(fontSize: 12)),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 6,
-                    children: [
-                      _kv('Bons (stockés)', '$_farmGoodTotal'),
-                      _kv('Bons (recalcul map)', '$goodSumMap'),
-                      _kv('Cassés', '$_farmBrokenTotal'),
-                    ],
-                  ),
-                  if (_farmGoodTotal != goodSumMap) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      "⚠️ Incohérence détectée: goodTotalEggs($_farmGoodTotal) ≠ somme eggsByGrade($goodSumMap).\n"
-                          "L'écran se base sur eggsByGrade (plus fiable).",
-                      style: const TextStyle(color: Colors.deepOrange, fontSize: 12),
-                    ),
+                  if (_loadingStock)
+                    const LinearProgressIndicator()
+                  else ...[
+                    Text('Bons œufs: $_farmGoodTotal', style: const TextStyle(fontWeight: FontWeight.w500)),
+                    Text('Casses: $_farmBrokenTotal', style: const TextStyle(fontWeight: FontWeight.w500)),
                   ],
                 ],
               ),
@@ -575,100 +358,104 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
           ),
           const SizedBox(height: 10),
 
-          // Depot selector
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _depotsCol.orderBy('name').snapshots(),
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Card(
+                  color: Colors.red.shade50,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text('Erreur dépôts: ${snap.error}'),
+                  ),
+                );
+              }
+              if (!snap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              final docs = snap.data!.docs;
+              if (docs.isEmpty) {
+                return const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('Aucun dépôt trouvé'),
+                  ),
+                );
+              }
+
+              return DropdownButtonFormField<String>(
+                value: _selectedDepotId,
+                decoration: const InputDecoration(
+                  labelText: 'Dépôt destinataire',
+                  border: OutlineInputBorder(),
+                ),
+                items: docs.map((d) {
+                  final name = d.data()['name']?.toString() ?? d.id;
+                  return DropdownMenuItem(
+                    value: d.id,
+                    child: Text(name),
+                  );
+                }).toList(),
+                onChanged: _saving ? null : (v) {
+                  final doc = docs.firstWhere((d) => d.id == v);
+                  setState(() {
+                    _selectedDepotId = v;
+                    _selectedDepotName = doc.data()['name']?.toString() ?? doc.id;
+                  });
+                },
+              );
+            },
+          ),
+
+          const SizedBox(height: 12),
+
+          ..._grades.map((g) => _gradeInputBlock(g)),
+
+          const SizedBox(height: 12),
+
           Card(
+            color: Colors.orange.shade50,
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Dépôt destination', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Text('Casses à transférer', style: TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
-                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: _farmRef.collection('depots').orderBy('name').snapshots(),
-                    builder: (context, snap) {
-                      if (snap.hasError) return Text("Erreur dépôts: ${snap.error}");
-                      if (!snap.hasData) return const LinearProgressIndicator();
-
-                      final docs = snap.data!.docs;
-                      if (docs.isEmpty) return const Text("Aucun dépôt.");
-
-                      return DropdownButtonFormField<String>(
-                        value: _selectedDepotId,
-                        items: docs.map((d) {
-                          final name = (d.data()['name'] ?? '').toString().trim();
-                          final label = name.isEmpty ? d.id : name;
-                          return DropdownMenuItem(
-                            value: d.id,
-                            child: Text(label),
-                          );
-                        }).toList(),
-                        onChanged: (v) {
-                          if (v == null) return;
-                          final doc = docs.firstWhere((x) => x.id == v);
-                          final name = (doc.data()['name'] ?? '').toString().trim();
-                          setState(() {
-                            _selectedDepotId = v;
-                            _selectedDepotName = name.isEmpty ? v : name;
-                          });
-                        },
-                        decoration: const InputDecoration(
-                          labelText: 'Choisir un dépôt',
-                          border: OutlineInputBorder(),
-                        ),
-                      );
-                    },
+                  TextField(
+                    controller: _brokenTotalCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre d\'œufs cassés',
+                      hintText: '0',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Les casses sont suivies séparément.',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
                   ),
                 ],
               ),
             ),
           ),
 
-          const SizedBox(height: 10),
-
-          // Grade cards (stock shown inside each grade card)
-          for (final g in _grades) _gradeCard(g),
-
-          // Broken (total)
-          _brokenCard(),
-
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: TextField(
-                controller: _noteCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Note (optionnel)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          if (_message != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                _message!,
-                style: TextStyle(
-                  color: (_message!.startsWith('✅')) ? Colors.green : Colors.red,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
+          const SizedBox(height: 16),
 
           FilledButton.icon(
-            onPressed: _loading ? null : _saveTransfer,
-            icon: _loading
-                ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.swap_horiz),
-            label: Text(_loading ? 'Enregistrement...' : 'Enregistrer le transfert'),
+            onPressed: _saving ? null : _submitTransfer,
+            icon: _saving
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.local_shipping),
+            label: Text(_saving ? 'Transfert...' : 'Effectuer le transfert'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.all(16),
+            ),
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
         ],
       ),
     );
