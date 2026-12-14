@@ -1,0 +1,201 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    function userDoc(farmId) {
+      return get(/databases/$(database)/documents/farms/$(farmId)/users/$(request.auth.uid));
+    }
+    function userExists(farmId) {
+      return signedIn() && exists(/databases/$(database)/documents/farms/$(farmId)/users/$(request.auth.uid));
+    }
+    function isActive(farmId) {
+      return userExists(farmId) && userDoc(farmId).data.active == true && userDoc(farmId).data.get('deletedAt', null) == null;
+    }
+    function role(farmId) {
+      return isActive(farmId) ? (userDoc(farmId).data.role) : null;
+    }
+
+    function isAdmin(farmId) { return role(farmId) == 'ADMIN'; }
+    function isFarmer(farmId) { return role(farmId) == 'FERMIER'; }
+    function isVet(farmId) { return role(farmId) == 'VETERINAIRE'; }
+    function isDepot(farmId) { return role(farmId) == 'DEPOT'; }
+
+    function isStaffFarm(farmId) {
+      return isAdmin(farmId) || isFarmer(farmId) || isVet(farmId);
+    }
+
+    function isAnyActiveUser(farmId) {
+      return isActive(farmId) && (isAdmin(farmId) || isFarmer(farmId) || isVet(farmId) || isDepot(farmId));
+    }
+
+    function isPurchaser(farmId) {
+      return isAdmin(farmId) || isVet(farmId) || isFarmer(farmId);
+    }
+
+    match /{document=**} { allow read, write: if false; }
+
+    match /farms/{farmId} {
+      allow read: if isAnyActiveUser(farmId);
+      allow write: if isAdmin(farmId);
+
+      // Users
+      match /users/{uid} {
+        allow read: if isAdmin(farmId) || (signedIn() && request.auth.uid == uid);
+        // Administration exclusivement via les Cloud Functions NK02B.1.
+        allow write: if false;
+      }
+
+      // Clients
+      match /customers/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create, update, delete: if isAdmin(farmId) || isDepot(farmId);
+      }
+
+      // Buildings
+      match /buildings/{docId} {
+        allow read: if isStaffFarm(farmId);
+        allow write: if isAdmin(farmId) || isVet(farmId);
+      }
+
+      // Building active lots
+      match /building_active_lots/{buildingId} {
+        allow read: if isStaffFarm(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Daily entries
+      match /daily_entries/{docId} {
+        allow read: if isStaffFarm(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Daily mortality
+      match /daily_mortality/{docId} {
+        allow read: if isStaffFarm(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Dépenses diverses (électricité, eau, transport, etc.)
+      match /expenses/{docId} {
+        allow read: if isAdmin(farmId); // Seul l'ADMIN peut voir
+        allow create, update, delete: if isAdmin(farmId); // Seul l'ADMIN peut modifier
+      }
+
+      // Items (catalogue)
+      match /items/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create, update, delete: if isAdmin(farmId) || isVet(farmId);
+      }
+
+      // Stocks items
+      match /stocks_items/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId) || isVet(farmId);
+      }
+
+      // ✅ Purchases - Achats (VET et ADMIN peuvent voir et créer)
+      match /purchases/{docId} {
+        allow read: if isPurchaser(farmId);
+        allow create, update: if isPurchaser(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Items movements
+      match /items_movements/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Dépôts
+      match /depots/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create, update, delete: if isAdmin(farmId);
+      }
+
+      // Egg movements
+      match /egg_movements/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create: if isStaffFarm(farmId) || isDepot(farmId);
+        allow update, delete: if isAdmin(farmId);
+      }
+
+      // Depot sales
+      match /depot_sales/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create, update: if isAdmin(farmId) || isDepot(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Stocks eggs
+      match /stocks_eggs/{docId} {
+        allow read: if isAnyActiveUser(farmId);
+        allow create, update: if isStaffFarm(farmId) || isDepot(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Stocks subjects
+      match /stocks_subjects/{docId} {
+        allow read: if isStaffFarm(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Subjects lots
+      match /subjects_lots/{docId} {
+        allow read: if isStaffFarm(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Lots
+      match /lots/{docId} {
+        allow read: if isStaffFarm(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Subjects movements
+      match /subjects_movements/{docId} {
+        allow read: if isStaffFarm(farmId);
+        allow create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Invites
+      match /invites/{docId} {
+        allow read: if isAdmin(farmId);
+        allow create, update, delete: if isAdmin(farmId);
+      }
+
+      // Idempotency
+      match /idempotency/{docId} {
+        allow read, create: if isAnyActiveUser(farmId);
+      }
+
+      // Daily supplies consumption
+      match /daily_supplies_consumption/{docId} {
+        allow read, create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Daily entry adjustments
+      match /daily_entry_adjustments/{docId} {
+        allow read, create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+
+      // Daily feed consumption
+      match /daily_feed_consumption/{docId} {
+        allow read, create, update: if isStaffFarm(farmId);
+        allow delete: if isAdmin(farmId);
+      }
+    }
+  }
+}

@@ -1,7 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import 'register_screen.dart';
 import 'reset_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -32,7 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passCtrl.text,
       );
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -77,12 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               child: const Text('Mot de passe oublié ?'),
             ),
-            TextButton(
-              onPressed: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => const RegisterScreen()),
-              ),
-              child: const Text('Créer un compte'),
-            ),
+            const Text('Pour obtenir un compte, contactez l’administrateur.'),
           ],
         ),
       ),

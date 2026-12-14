@@ -100,78 +100,11 @@ exports.syncFarmGlobalOnBuildingUpdate = functions.firestore
 // 2. CRÉATION AUTOMATIQUE DE PROFIL UTILISATEUR
 // ============================================
 exports.createUserProfile = functions.auth.user().onCreate(async (user) => {
-  console.log(`👤 Nouvel utilisateur créé: ${user.uid} - ${user.email}`);
-
-  try {
-    // Vérifier s'il existe une invitation pour cet email
-    const invitesSnapshot = await db
-      .collection('farms')
-      .doc(FARM_ID)
-      .collection('invites')
-      .where('emailLower', '==', user.email?.toLowerCase())
-      .where('used', '==', false)
-      .limit(1)
-      .get();
-
-    let role = 'FERMIER'; // Rôle par défaut
-    let displayName = user.displayName || '';
-    let active = true;
-
-    // Si une invitation existe, utiliser ses paramètres
-    if (!invitesSnapshot.empty) {
-      const inviteDoc = invitesSnapshot.docs[0];
-      const inviteData = inviteDoc.data();
-
-      role = inviteData.role || 'FERMIER';
-      displayName = inviteData.displayName || displayName;
-      active = inviteData.active !== false;
-
-      console.log(`✅ Invitation trouvée: ${inviteDoc.id}, rôle: ${role}`);
-
-      // Marquer l'invitation comme utilisée
-      await inviteDoc.ref.update({
-        used: true,
-        usedAt: admin.firestore.FieldValue.serverTimestamp(),
-        usedByUid: user.uid,
-        usedByEmail: user.email
-      });
-    } else {
-      console.log(`ℹ️ Aucune invitation pour ${user.email}, rôle par défaut: ${role}`);
-    }
-
-    // Créer le profil utilisateur
-    const userProfile = {
-      uid: user.uid,
-      email: user.email,
-      displayName: displayName,
-      role: role,
-      active: active,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      source: 'auth_onCreate',
-      lastLogin: admin.firestore.FieldValue.serverTimestamp(),
-    };
-
-    // Ajouter la photo si disponible
-    if (user.photoURL) {
-      userProfile.photoURL = user.photoURL;
-    }
-
-    // Sauvegarder dans Firestore
-    await db
-      .collection('farms')
-      .doc(FARM_ID)
-      .collection('users')
-      .doc(user.uid)
-      .set(userProfile, { merge: true });
-
-    console.log(`✅ Profil créé pour ${user.uid}`);
-    return null;
-
-  } catch (error) {
-    console.error(`❌ Erreur création profil:`, error);
-    return null;
-  }
+  // NK02A : un compte Auth ne confère plus aucun droit métier.
+  // Aucun profil ni invitation n'est créé, modifié ou consommé ici.
+  // La future administration des comptes provisionnera explicitement les droits.
+  console.log(`NK02A: compte Auth sans attribution automatique: ${user.uid}`);
+  return null;
 });
 
 // ============================================
@@ -312,7 +245,7 @@ exports.getUserStats = functions.https.onCall(async (data, context) => {
     .doc(callerUid)
     .get();
 
-  if (!callerDoc.exists || callerDoc.data()?.role !== 'ADMIN') {
+  if (!callerDoc.exists || callerDoc.data()?.active !== true || callerDoc.data()?.role !== 'ADMIN') {
     throw new functions.https.HttpsError(
       'permission-denied',
       'Accès réservé aux administrateurs'
@@ -373,3 +306,14 @@ exports.healthCheck = functions.https.onRequest(async (req, res) => {
 });
 
 console.log('✅ Toutes les Cloud Functions sont chargées');
+// NK02B.1 — administration des comptes par le serveur.
+function accountHandlers() {
+  return require('./account_admin')({
+    db, auth: () => admin.auth(), HttpsError: functions.https.HttpsError,
+    timestamp: () => admin.firestore.FieldValue.serverTimestamp(), farmId: FARM_ID,
+  });
+}
+exports.nkCreateUser = functions.https.onCall((data, context) => accountHandlers().create(data, context));
+exports.nkUpdateUser = functions.https.onCall((data, context) => accountHandlers().edit(data, context));
+exports.nkSetUserActive = functions.https.onCall((data, context) => accountHandlers().setActive(data, context));
+exports.nkDeleteUser = functions.https.onCall((data, context) => accountHandlers().remove(data, context));

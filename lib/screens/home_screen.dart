@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import 'admin_users_screen.dart';
-import 'admin_invites_screen.dart';
 import 'buildings_screen.dart';
 import 'clients_screen.dart';
 import 'depots_screen.dart';
@@ -181,14 +180,6 @@ class HomeScreen extends StatelessWidget {
           onTap: () => _go(context, const AdminUsersScreen()),
         ),
 
-      // Admin - Invitations
-      if (profile.isAdmin)
-        _MenuItem(
-          title: 'Admin - Invitations',
-          subtitle: 'Création / suivi des invitations',
-          icon: Icons.mark_email_unread,
-          onTap: () => _go(context, const AdminInvitesScreen()),
-        ),
     ];
 
     return Scaffold(

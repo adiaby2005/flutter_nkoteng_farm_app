@@ -26,9 +26,6 @@ class ProfileBootstrapScreen extends StatelessWidget {
         .collection('users')
         .doc(user.uid);
 
-    debugPrint('AUTH uid=${user.uid} email=${user.email}');
-    debugPrint('PROFILE DOC PATH = ${docRef.path}'); // farms/farm_nkoteng/users/{uid}
-
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: docRef.snapshots(),
       builder: (context, snap) {
@@ -48,19 +45,16 @@ class ProfileBootstrapScreen extends StatelessWidget {
         if (data == null) {
           return ContactAdminScreen(
             email: user.email ?? '',
-            reason: "Votre compte est authentifié mais aucun profil n'est défini.\n\n"
-                "L'admin doit créer:\n"
-                "farms/$kFarmId/users/${user.uid}\n"
-                "avec role + active=true.",
+            reason: "Votre compte est authentifié mais aucun profil n'est défini. Contactez l’administrateur.",
           );
         }
 
         final profile = UserProfile.fromMap(uid: user.uid, farmId: kFarmId, map: data);
 
-        if (!profile.active) {
+        if (!profile.active || data['deletedAt'] != null) {
           return ContactAdminScreen(
             email: profile.email.isEmpty ? (user.email ?? '') : profile.email,
-            reason: "Votre compte est désactivé (active=false). Contactez l'administrateur.",
+            reason: "Votre accès est désactivé ou supprimé. Contactez l’administrateur.",
           );
         }
 
@@ -86,7 +80,7 @@ class ContactAdminScreen extends StatelessWidget {
           children: [
             const Icon(Icons.lock, size: 64),
             const SizedBox(height: 12),
-            Text(reason, textAlign: TextAlign.center),
+            Text(reason, textAlign: TextAlign.center, style: const TextStyle(color: Colors.red)),
             const SizedBox(height: 16),
             Card(
               child: ListTile(
