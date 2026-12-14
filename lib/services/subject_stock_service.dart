@@ -232,8 +232,6 @@ class SubjectStockService {
     if (qty <= 0) throw Exception("Quantité invalide.");
 
     final dateIso = _dateIso(date);
-    final farmRef = _farmRef();
-
     // lire lot actif from (server)
     final fromActive = await _activeLotRef(fromBuildingId).get(const GetOptions(source: Source.server));
     final fromLotId = (fromActive.data()?['lotId'] ?? '').toString().trim();

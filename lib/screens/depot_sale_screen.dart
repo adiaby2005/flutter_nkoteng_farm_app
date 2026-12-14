@@ -1,7 +1,6 @@
 // depot_sale_screen.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 class DepotSaleScreen extends StatefulWidget {
   final String farmId;
@@ -53,27 +52,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
   final _paidCtrl = TextEditingController(text: "0");
 
   bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    print('🔧 [DEPOT_SALE] ===== INITIALISATION =====');
-    print('🔧 [DEPOT_SALE] farmId: ${widget.farmId}');
-    print('🔧 [DEPOT_SALE] depotId: ${widget.depotId}');
-    print('🔧 [DEPOT_SALE] depotName: ${widget.depotName}');
-
-    // Vérifier le chemin Firestore
-    final testRef = FirebaseFirestore.instance
-        .collection('farms')
-        .doc(widget.farmId)
-        .collection('customers');
-    print('🔧 [DEPOT_SALE] Chemin clients: ${testRef.path}');
-
-    // Vérifier l'utilisateur connecté
-    final user = FirebaseAuth.instance.currentUser;
-    print('🔧 [DEPOT_SALE] Utilisateur connecté: ${user?.uid}');
-    print('🔧 [DEPOT_SALE] =========================');
-  }
 
   // Helpers
   int _asInt(dynamic v) {
@@ -182,15 +160,12 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
     if (_saving) return;
 
     final dateIso = _iso(_date);
-    print('🟡 [VENTE] Début enregistrement - Date: $dateIso');
 
     // client resolution
     final manualName = _manualCustomerCtrl.text.trim();
     final hasDropdownCustomer = (_selectedCustomerId != null && _selectedCustomerId!.isNotEmpty);
     final hasManualCustomer = manualName.isNotEmpty;
 
-    print('🟡 [VENTE] Client dropdown: $hasDropdownCustomer ($_selectedCustomerId)');
-    print('🟡 [VENTE] Client manuel: $hasManualCustomer ($manualName)');
 
     if (!hasDropdownCustomer && !hasManualCustomer) {
       _snack("Veuillez sélectionner un client ou saisir un client non enregistré", ok: false);
@@ -199,7 +174,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
 
     // totals
     final totalAmount = _saleTotal();
-    print('🟡 [VENTE] Total vente: $totalAmount XAF');
 
     if (totalAmount <= 0) {
       _snack("Veuillez saisir au moins une ligne de vente (cartons + PU)", ok: false);
@@ -207,7 +181,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
     }
 
     final amountPaid = _withPayment ? _i(_paidCtrl) : 0;
-    print('🟡 [VENTE] Montant encaissé: $amountPaid XAF');
 
     if (amountPaid < 0) {
       _snack("Montant encaissé invalide", ok: false);
@@ -239,38 +212,28 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
     ].join('|');
 
     final lockRef = farmRef.collection('idempotency').doc(uniqueKey);
-    print('🟡 [VENTE] Clé idempotency: $uniqueKey');
 
     setState(() => _saving = true);
 
     try {
       await _db.runTransaction((tx) async {
-        print('🟡 [VENTE] Début transaction');
 
         // lock
         final lockSnap = await tx.get(lockRef);
         if (lockSnap.exists) {
-          print('❌ [VENTE] Transaction déjà effectuée (lock exists)');
           throw Exception("Vente déjà enregistrée (anti-doublon).");
         }
 
         // read stock depot
         final stockSnap = await tx.get(depotStockRef);
         if (!stockSnap.exists) {
-          print('❌ [VENTE] Document stock dépôt inexistant');
           throw Exception("Stock dépôt introuvable");
         }
 
         final stockData = stockSnap.data()!;
-        print('📊 [VENTE] Stock dépôt avant vente:');
 
         final eggsByGrade = _asMap(stockData['eggsByGrade']);
         final storedGoodTotal = _asInt(stockData['goodTotalEggs']);
-
-        for (final g in _grades) {
-          print('   - $g: ${eggsByGrade[g]} œufs');
-        }
-        print('   - Total bons: $storedGoodTotal');
 
         // validate availability
         int eggsSoldTotal = 0;
@@ -281,7 +244,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
           if (needEggs <= 0) continue;
 
           final availEggs = _asInt(eggsByGrade[g]);
-          print('🟡 [VENTE] $g: besoin $needEggs, dispo $availEggs');
 
           if (availEggs < needEggs) {
             final cti = _ctiFromEggs(availEggs);
@@ -299,14 +261,12 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
           throw Exception("Aucune quantité vendue.");
         }
 
-        print('✅ [VENTE] Validation stock OK - Total œufs: $eggsSoldTotal');
 
         final now = FieldValue.serverTimestamp();
 
         // payment fields
         final status = _paymentStatus(totalAmount, amountPaid);
         final due = totalAmount - amountPaid;
-        print('🟡 [VENTE] Statut paiement: $status, Reste dû: $due');
 
         // customer payload
         Map<String, dynamic> customer;
@@ -316,14 +276,12 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
             'id': _selectedCustomerId,
             'name': _selectedCustomerName,
           };
-          print('🟡 [VENTE] Client enregistré: $_selectedCustomerName');
         } else {
           customer = {
             'kind': 'MANUAL',
             'id': null,
             'name': manualName,
           };
-          print('🟡 [VENTE] Client manuel: $manualName');
         }
 
         // 1) Update depot stock
@@ -346,7 +304,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
         }
 
         tx.update(depotStockRef, stockUpdates);
-        print('✅ [VENTE] Stock dépôt mis à jour');
 
         // 2) Write sale doc
         tx.set(saleRef, {
@@ -368,7 +325,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
           'stockGoodBefore': storedGoodTotal,
           'stockGoodAfter': storedGoodTotal - eggsSoldTotal,
         });
-        print('✅ [VENTE] Document vente créé: ${saleRef.id}');
 
         // 3) Write movement doc
         tx.set(movementRef, {
@@ -387,17 +343,13 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
           'source': 'mobile_app',
           'eggsSoldTotal': eggsSoldTotal,
         });
-        print('✅ [VENTE] Mouvement créé: ${movementRef.id}');
 
         // 4) lock
         tx.set(lockRef, {'kind': 'DEPOT_SALE', 'createdAt': now});
-        print('✅ [VENTE] Lock créé');
 
-        print('✅ [VENTE] Transaction réussie !');
       });
 
       _snack("✅ Vente enregistrée");
-      print('✅ [VENTE] Vente terminée avec succès');
 
       // reset form
       for (final g in _grades) {
@@ -412,16 +364,9 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
       setState(() {});
 
     } catch (e) {
-      print('❌ [VENTE] ERREUR: $e');
-      print('❌ [VENTE] Type erreur: ${e.runtimeType}');
-      if (e is FirebaseException) {
-        print('❌ [VENTE] Code Firebase: ${e.code}');
-        print('❌ [VENTE] Message Firebase: ${e.message}');
-      }
       _snack("❌ $e", ok: false);
     } finally {
       if (mounted) setState(() => _saving = false);
-      print('🟡 [VENTE] Fin enregistrement');
     }
   }
 
@@ -503,24 +448,12 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                   stream: customersStream,
                                   builder: (context, snap) {
                                     // 🔍 LOGS DE DÉBOGAGE
-                                    print('🔍 [CLIENTS] ===== DÉBOGAGE CLIENTS =====');
-                                    print('🔍 [CLIENTS] Connection state: ${snap.connectionState}');
-                                    print('🔍 [CLIENTS] Has data: ${snap.hasData}');
-                                    print('🔍 [CLIENTS] Has error: ${snap.hasError}');
 
                                     if (snap.hasError) {
-                                      print('❌ [CLIENTS] Error: ${snap.error}');
-                                      print('❌ [CLIENTS] Error type: ${snap.error.runtimeType}');
-                                      if (snap.error is FirebaseException) {
-                                        final e = snap.error as FirebaseException;
-                                        print('❌ [CLIENTS] FirebaseException code: ${e.code}');
-                                        print('❌ [CLIENTS] FirebaseException message: ${e.message}');
-                                      }
                                       return Text('Erreur: ${snap.error}', style: const TextStyle(color: Colors.red));
                                     }
 
                                     if (snap.connectionState == ConnectionState.waiting) {
-                                      print('⏳ [CLIENTS] Chargement en cours...');
                                       return const SizedBox(
                                         height: 56,
                                         child: Center(child: CircularProgressIndicator()),
@@ -528,7 +461,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                     }
 
                                     if (!snap.hasData || snap.data!.docs.isEmpty) {
-                                      print('⚠️ [CLIENTS] Aucun client trouvé dans la collection');
                                       return const Text(
                                         'Aucun client enregistré. Vous pouvez saisir un client manuellement.',
                                         style: TextStyle(color: Colors.grey),
@@ -536,14 +468,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                     }
 
                                     final docs = snap.data!.docs;
-                                    print('✅ [CLIENTS] ${docs.length} clients chargés');
-
-                                    // Afficher les IDs des clients pour vérification
-                                    for (int i = 0; i < docs.length; i++) {
-                                      final d = docs[i];
-                                      final data = d.data();
-                                      print('   [CLIENT $i] ID: ${d.id}, Name: ${data['name']}, Phone: ${data['phone']}, Active: ${data['active']}');
-                                    }
 
                                     // Construire les items du dropdown
                                     final items = [
@@ -569,7 +493,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                     if (_selectedCustomerId != null) {
                                       final stillExists = docs.any((d) => d.id == _selectedCustomerId);
                                       if (!stillExists) {
-                                        print('⚠️ [CLIENTS] Client sélectionné $_selectedCustomerId n\'existe plus');
                                         _selectedCustomerId = null;
                                         _selectedCustomerName = "";
                                       }
@@ -585,7 +508,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                         hintText: 'Choisir un client',
                                       ),
                                       onChanged: (value) {
-                                        print('🔍 [CLIENTS] Sélection changée: $value');
                                         setState(() {
                                           _selectedCustomerId = value;
                                           if (value == null) {
@@ -594,7 +516,6 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                             final selectedDoc = docs.firstWhere((d) => d.id == value);
                                             final data = selectedDoc.data();
                                             _selectedCustomerName = (data['name'] ?? '').toString();
-                                            print('✅ [CLIENTS] Client sélectionné: $_selectedCustomerName');
                                           }
                                         });
                                       },

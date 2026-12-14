@@ -20,7 +20,6 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
 
   String _query = '';
 
-  int _asInt(dynamic v) => (v is num) ? v.toInt() : int.tryParse('${v ?? 0}') ?? 0;
   String _asStr(dynamic v) => (v ?? '').toString();
 
   CollectionReference<Map<String, dynamic>> get _itemsCol =>
@@ -62,7 +61,7 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
       ),
     );
 
-    if (ok != true) return;
+    if (!mounted || ok != true) return;
 
     final name = nameCtrl.text.trim();
     if (name.isEmpty) {

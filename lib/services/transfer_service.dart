@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class BuildingStock {
@@ -48,7 +49,6 @@ class TransferService {
     return result;
   }
 
-  static int _asInt(dynamic v) => (v is num) ? v.toInt() : int.tryParse('${v ?? 0}') ?? 0;
 
   /// Transfère des œufs de la ferme vers un dépôt
   /// Retourne un Map avec les déductions par bâtiment
@@ -61,7 +61,6 @@ class TransferService {
     String regularizationReason = '',
     String source = 'mobile_app',
   }) async {
-    print('🔄 [TRANSFER] Début du transfert vers $depotName');
 
     final farmRef = _farmRef();
     final farmGlobalRef = farmRef.collection('stocks_eggs').doc('FARM_GLOBAL');
@@ -172,7 +171,6 @@ class TransferService {
           for (final gradeEntry in deductions.entries) {
             updates['eggsByGrade.${gradeEntry.key}'] =
                 FieldValue.increment(-gradeEntry.value);
-            print('📊 [TRANSFER] Bâtiment $buildingId: -${gradeEntry.value} ${gradeEntry.key}');
           }
 
           tx.set(buildingStockRef, {'updatedAt': now}, SetOptions(merge: true));
@@ -224,7 +222,6 @@ class TransferService {
           'transferId': transferRef.id,
         });
 
-        print('✅ [TRANSFER] Transfert réussi');
         return {
           'success': true,
           'transferId': transferRef.id,
@@ -232,7 +229,7 @@ class TransferService {
         };
       });
     } catch (e) {
-      print('❌ [TRANSFER] Erreur: $e');
+      developer.log('❌ [TRANSFER] Erreur:', error: e.runtimeType);
       return {'success': false, 'error': e.toString()};
     }
   }

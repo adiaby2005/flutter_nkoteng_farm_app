@@ -61,7 +61,7 @@ class _SubjectTransferScreenState extends State<SubjectTransferScreen> {
                         },
                       ),
                     ),
-                    ButtonBar(
+                    OverflowBar(
                       children: [
                         TextButton.icon(
                           icon: const Icon(Icons.exit_to_app),

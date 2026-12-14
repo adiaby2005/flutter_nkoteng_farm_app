@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class DashboardService {
@@ -49,7 +50,7 @@ class DashboardService {
         }
       };
     } catch (e) {
-      print('Erreur getEggsStats: $e');
+      developer.log('Erreur getEggsStats:', error: e.runtimeType);
       return {
         'totalGood': 0,
         'totalBroken': 0,
@@ -98,7 +99,7 @@ class DashboardService {
 
       return result;
     } catch (e) {
-      print('Erreur getLast7DaysProduction: $e');
+      developer.log('Erreur getLast7DaysProduction:', error: e.runtimeType);
       return [];
     }
   }
@@ -128,7 +129,7 @@ class DashboardService {
       }
       return total;
     } catch (e) {
-      print('Erreur getTotalSubjects: $e');
+      developer.log('Erreur getTotalSubjects:', error: e.runtimeType);
       return 0;
     }
   }
@@ -161,7 +162,7 @@ class DashboardService {
 
       return result;
     } catch (e) {
-      print('Erreur getLast7DaysMortality: $e');
+      developer.log('Erreur getLast7DaysMortality:', error: e.runtimeType);
       return [];
     }
   }
@@ -183,7 +184,7 @@ class DashboardService {
       }
       return total;
     } catch (e) {
-      print('Erreur getTotalSales: $e');
+      developer.log('Erreur getTotalSales:', error: e.runtimeType);
       return 0;
     }
   }
@@ -201,7 +202,7 @@ class DashboardService {
       }
       return total;
     } catch (e) {
-      print('Erreur getTotalExpenses: $e');
+      developer.log('Erreur getTotalExpenses:', error: e.runtimeType);
       return 0;
     }
   }
@@ -219,7 +220,7 @@ class DashboardService {
       }
       return total;
     } catch (e) {
-      print('Erreur getTotalPurchases: $e');
+      developer.log('Erreur getTotalPurchases:', error: e.runtimeType);
       return 0;
     }
   }
@@ -253,7 +254,7 @@ class DashboardService {
         'partialCount': partialCount,
       };
     } catch (e) {
-      print('Erreur getRecoveriesStats: $e');
+      developer.log('Erreur getRecoveriesStats:', error: e.runtimeType);
       return {'totalDue': 0, 'unpaidCount': 0, 'partialCount': 0};
     }
   }
@@ -295,7 +296,7 @@ class DashboardService {
 
       return critical;
     } catch (e) {
-      print('Erreur getCriticalStocks: $e');
+      developer.log('Erreur getCriticalStocks:', error: e.runtimeType);
       return [];
     }
   }

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 
 class SubjectSalesHistoryScreen extends StatefulWidget {
@@ -335,7 +336,7 @@ class _SubjectSalesHistoryScreenState extends State<SubjectSalesHistoryScreen> {
         }
       }
     } catch (e) {
-      print('Erreur récupération infos: $e');
+      developer.log('Erreur récupération infos:', error: e.runtimeType);
     }
 
     return result;

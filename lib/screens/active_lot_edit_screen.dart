@@ -109,13 +109,13 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
       firstDate: DateTime(2020),
       lastDate: DateTime(now.year + 2),
     );
-    if (d == null) return;
+    if (!mounted || d == null) return;
 
     final t = await showTimePicker(
       context: context,
       initialTime: TimeOfDay.fromDateTime(_startedAtOverride ?? now),
     );
-    if (t == null) return;
+    if (!mounted || t == null) return;
 
     setState(() {
       _startedAtOverride = DateTime(d.year, d.month, d.day, t.hour, t.minute);

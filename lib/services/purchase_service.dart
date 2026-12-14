@@ -11,12 +11,6 @@ class PurchaseService {
   static CollectionReference<Map<String, dynamic>> _purchasesCol() =>
       _farmRef().collection('purchases');
 
-  static CollectionReference<Map<String, dynamic>> _itemsCol() =>
-      _farmRef().collection('items');
-
-  static DocumentReference<Map<String, dynamic>> _stockRef(String itemId) =>
-      _farmRef().collection('stocks_items').doc(itemId);
-
   /// Enregistre un nouvel achat et met à jour le stock
   static Future<void> addPurchase({
     required String itemId,

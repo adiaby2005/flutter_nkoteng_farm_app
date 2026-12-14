@@ -64,7 +64,6 @@ class ExpenseService {
       'source': source,
     });
 
-    print('✅ Dépense enregistrée: $amount FCFA - $category');
   }
 
   /// Récupère toutes les dépenses
@@ -130,7 +129,6 @@ class ExpenseService {
   /// Supprime une dépense
   static Future<void> deleteExpense(String expenseId) async {
     await _expensesCol().doc(expenseId).delete();
-    print('✅ Dépense supprimée: $expenseId');
   }
 
   /// Met à jour une dépense
@@ -163,6 +161,5 @@ class ExpenseService {
       'updatedAt': now,
     });
 
-    print('✅ Dépense mise à jour: $expenseId');
   }
 }

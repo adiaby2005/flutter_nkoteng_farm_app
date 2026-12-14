@@ -431,14 +431,14 @@ class _ExpensesListScreenState extends State<ExpensesListScreen> {
     if (confirm == true) {
       try {
         await ExpenseService.deleteExpense(expenseId);
-        if (mounted) {
+        if (mounted && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('✅ Dépense supprimée')),
           );
           setState(() {});
         }
       } catch (e) {
-        if (mounted) {
+        if (mounted && context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('❌ Erreur: $e')),
           );

@@ -20,7 +20,6 @@ class SubjectTransferStrictScreen extends StatefulWidget {
 class _SubjectTransferStrictScreenState extends State<SubjectTransferStrictScreen> {
   final _qtyCtrl = TextEditingController(text: '0');
   String? _toBuildingId;
-  String? _toBuildingName;
 
   bool _saving = false;
   late final String _requestId = BusinessApi.newRequestId();
@@ -114,8 +113,6 @@ class _SubjectTransferStrictScreenState extends State<SubjectTransferStrictScree
                     : (v) {
                   setState(() {
                     _toBuildingId = v;
-                    final b = buildings.where((e) => e.id == v).toList();
-                    _toBuildingName = b.isEmpty ? null : (b.first.data()['name'] ?? '').toString();
                   });
                 },
               );

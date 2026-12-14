@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class ActiveLotService {
@@ -86,7 +87,7 @@ class ActiveLotService {
 
       return 0;
     } catch (e) {
-      print('Erreur getActiveSubjectsCount: $e');
+      developer.log('Erreur getActiveSubjectsCount:', error: e.runtimeType);
       return 0;
     }
   }

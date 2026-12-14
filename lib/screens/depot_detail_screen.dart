@@ -451,7 +451,6 @@ class _DepotBrokenTraysSaleScreenState extends State<DepotBrokenTraysSaleScreen>
       _farmRef.collection('depot_sales');
 
   int _asInt(dynamic v) => (v is num) ? v.toInt() : int.tryParse('${v ?? 0}') ?? 0;
-  Map<String, dynamic> _asMap(dynamic v) => (v is Map<String, dynamic>) ? v : <String, dynamic>{};
 
   int _parse(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
 

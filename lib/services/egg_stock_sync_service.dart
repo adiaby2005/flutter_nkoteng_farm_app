@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class EggStockSyncService {
@@ -16,14 +17,12 @@ class EggStockSyncService {
   /// Recalcule FARM_GLOBAL à partir de tous les BUILDING_*
   /// C'est la SEULE source de vérité pour le stock ferme
   static Future<Map<String, dynamic>> syncFarmGlobal() async {
-    print('🔄 Synchronisation FARM_GLOBAL à partir des bâtiments...');
 
     try {
       // Récupérer TOUS les documents stocks_eggs
       final stocksSnap = await _buildingsStockCol().get();
 
       if (stocksSnap.docs.isEmpty) {
-        print('⚠️ Aucun stock bâtiment trouvé');
         return {'success': false, 'error': 'Aucun bâtiment trouvé'};
       }
 
@@ -58,10 +57,6 @@ class EggStockSyncService {
 
       final calculatedTotal = totalByGrade.values.fold(0, (a, b) => a + b);
 
-      print('📊 Bâtiments trouvés: $buildingCount');
-      print('📊 Total calculé: $calculatedTotal');
-      print('📊 Par grade: $totalByGrade');
-      print('📊 Total casses: $totalBroken');
 
       // ✅ ÉCRASER FARM_GLOBAL avec les valeurs calculées
       await _farmGlobalRef().set({
@@ -74,7 +69,6 @@ class EggStockSyncService {
         'buildingsCount': buildingCount,
       });
 
-      print('✅ FARM_GLOBAL synchronisé: $calculatedTotal œufs, $totalBroken casses');
       return {
         'success': true,
         'total': calculatedTotal,
@@ -83,7 +77,7 @@ class EggStockSyncService {
         'message': 'Synchronisation réussie'
       };
     } catch (e) {
-      print('❌ Erreur synchronisation: $e');
+      developer.log('❌ Erreur synchronisation:', error: e.runtimeType);
       return {'success': false, 'error': e.toString()};
     }
   }

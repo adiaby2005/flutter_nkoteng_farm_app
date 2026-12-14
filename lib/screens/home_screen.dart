@@ -224,8 +224,8 @@ class HomeScreen extends StatelessWidget {
                         const SizedBox(height: 8),
                         Chip(
                           label: Text(profile.role),
-                          backgroundColor: _roleColor(profile.role).withOpacity(0.12),
-                          side: BorderSide(color: _roleColor(profile.role).withOpacity(0.5)),
+                          backgroundColor: _roleColor(profile.role).withValues(alpha: 0.12),
+                          side: BorderSide(color: _roleColor(profile.role).withValues(alpha: 0.5)),
                         ),
                       ],
                     ),

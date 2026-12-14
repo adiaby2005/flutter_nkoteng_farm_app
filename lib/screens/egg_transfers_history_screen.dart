@@ -161,9 +161,9 @@ class _EggTransfersHistoryScreenState extends State<EggTransfersHistoryScreen> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: _badgeColor(status).withOpacity(0.15),
+                                    color: _badgeColor(status).withValues(alpha: 0.15),
                                     borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(color: _badgeColor(status).withOpacity(0.6)),
+                                    border: Border.all(color: _badgeColor(status).withValues(alpha: 0.6)),
                                   ),
                                   child: Text(
                                     status == 'RECEIVED' ? 'Reçu' : 'En attente',

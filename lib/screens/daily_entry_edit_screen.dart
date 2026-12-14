@@ -187,14 +187,6 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
     };
   }
 
-  int _sumEggs(Map<String, int> eggsByGrade) {
-    int t = 0;
-    for (final v in eggsByGrade.values) {
-      t += v;
-    }
-    return t;
-  }
-
   void _initFromDoc(Map<String, dynamic> entry) {
     if (_initialized) return;
 

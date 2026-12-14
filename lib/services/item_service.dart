@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class ItemService {
@@ -27,7 +28,7 @@ class ItemService {
         return name;
       }
     } catch (e) {
-      print('Erreur récupération item $itemId: $e');
+      developer.log('Erreur récupération item :', error: e.runtimeType);
     }
 
     return itemId; // Fallback à l'ID

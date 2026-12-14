@@ -2,6 +2,7 @@ import 'dart:convert';
 import '../services/business_api.dart';
 import '../services/quantity_decimal.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 
 import '../models/building.dart';
@@ -175,56 +176,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
     return _truthy(d['isTray']) || has(type) || has(category) || has(kind) || has(name);
   }
 
-  int _activeSubjectsFromStock(Map<String, dynamic> d) {
-    if (d.containsKey('totalOnHand')) {
-      final val = _asInt(d['totalOnHand']);
-      if (val > 0) return val;
-    }
-    if (d.containsKey('activeSubjects')) {
-      final val = _asInt(d['activeSubjects']);
-      if (val > 0) return val;
-    }
-    if (d.containsKey('activeCount')) {
-      final val = _asInt(d['activeCount']);
-      if (val > 0) return val;
-    }
-    if (d.containsKey('qty')) {
-      final val = _asInt(d['qty']);
-      if (val > 0) return val;
-    }
-    if (d.containsKey('quantity')) {
-      final val = _asInt(d['quantity']);
-      if (val > 0) return val;
-    }
-    if (d.containsKey('count')) {
-      final val = _asInt(d['count']);
-      if (val > 0) return val;
-    }
-    if (d.containsKey('total')) {
-      final val = _asInt(d['total']);
-      if (val > 0) return val;
-    }
-    if (d.containsKey('totalSubjects')) {
-      final val = _asInt(d['totalSubjects']);
-      if (val > 0) return val;
-    }
-    return 0;
-  }
-
-  void _validateIsolated1to29OrEmpty(TextEditingController c, String label) {
-    final t = c.text.trim();
-    if (t.isEmpty) return;
-    final v = int.tryParse(t);
-    if (v == null || v < 1 || v > 29) {
-      throw Exception("$label : les oeufs isolés doivent être entre 1 et 29 (ou vide).");
-    }
-  }
-
   DocumentReference<Map<String, dynamic>> _farmRef() => _db.collection('farms').doc(_farmId);
-
-  DocumentReference<Map<String, dynamic>> _dailyEntryRef(String dateIso) {
-    return _farmRef().collection('daily_entries').doc('${widget.building.id}_$dateIso');
-  }
 
   void _snack(String msg, {required bool ok}) {
     if (!mounted) return;
@@ -368,7 +320,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
 
       return _asInt(widget.building.capacity);
     } catch (e) {
-      print('Erreur _getActiveSubjectsCount: $e');
+      developer.log('Erreur _getActiveSubjectsCount:', error: e.runtimeType);
       return _asInt(widget.building.capacity);
     }
   }
@@ -401,21 +353,6 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
       if (!mounted) return;
       setState(() => _feedEstimatedKg = null);
     }
-  }
-
-  int _getActiveSubjectsFromLot(Map<String, dynamic> lotData) {
-    if (lotData.containsKey('totalOnHand')) {
-      return _asInt(lotData['totalOnHand']);
-    } else if (lotData.containsKey('activeSubjects')) {
-      return _asInt(lotData['activeSubjects']);
-    } else if (lotData.containsKey('activeCount')) {
-      return _asInt(lotData['activeCount']);
-    } else if (lotData.containsKey('initialQuantity')) {
-      final initial = _asInt(lotData['initialQuantity']);
-      final mortality = _asInt(lotData['totalMortality']);
-      return initial - mortality;
-    }
-    return 0;
   }
 
   Future<void> _loadVetStockForLine(_VetLine line, String itemId) async {
