@@ -401,8 +401,10 @@ class _DepotReceiptScreenState extends State<DepotReceiptScreen> {
             sentBrokenTotal = _asInt(brokenOut['totalBrokenEggs']);
           }
 
-          final sentAt = selectedData['sentAt'];
-          final dateLabel = _fmtDate(selectedData['sentAt']) != '' ? _fmtDate(selectedData['sentAt']) : (selectedData['date'] ?? '');
+          final businessDate = (selectedData['date'] ?? '').toString();
+          final dateLabel = businessDate.isNotEmpty
+              ? businessDate
+              : _fmtDate(selectedData['sentAt']);
 
           return SafeArea(
             child: SingleChildScrollView(

@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../services/quantity_decimal.dart';
+import '../services/business_api.dart';
 import '../services/purchase_service.dart';
 import 'item_purchase_screen.dart';
 import 'item_purchase_history_screen.dart';
@@ -32,7 +34,7 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
     final data = itemSnap?.data() ?? <String, dynamic>{};
 
     final nameCtrl = TextEditingController(text: _asStr(data['name']));
-    final unitCtrl = TextEditingController(text: _asStr(data['unitLabel']).isNotEmpty ? _asStr(data['unitLabel']) : 'unité');
+    final unitCtrl = TextEditingController(text: _asStr(data['unitLabel'] ?? data['unit']).isNotEmpty ? _asStr(data['unitLabel'] ?? data['unit']) : 'unité');
     final catCtrl = TextEditingController(text: _asStr(data['category']));
     final typeCtrl = TextEditingController(text: _asStr(data['type']));
 
@@ -49,7 +51,7 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
               const SizedBox(height: 10),
               TextField(controller: typeCtrl, decoration: const InputDecoration(labelText: 'Type (optionnel)')),
               const SizedBox(height: 10),
-              TextField(controller: unitCtrl, decoration: const InputDecoration(labelText: 'Unité (ex: kg, sac, flacon, carton, pièce)')),
+              TextField(controller: unitCtrl, enabled: !isEdit, decoration: const InputDecoration(labelText: 'Unité (ex: kg, sac, flacon, carton, pièce)')),
             ],
           ),
         ),
@@ -64,34 +66,15 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
 
     final name = nameCtrl.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nom obligatoire.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nom obligatoire.'), backgroundColor: Colors.red));
       return;
     }
 
-    final now = FieldValue.serverTimestamp();
-    final payload = <String, dynamic>{
-      'name': name,
-      'category': catCtrl.text.trim(),
-      'type': typeCtrl.text.trim(),
-      'unitLabel': unitCtrl.text.trim(),
-      'updatedAt': now,
-      if (!isEdit) 'createdAt': now,
-      'active': true,
-    };
-
-    if (isEdit) {
-      await _itemsCol.doc(itemSnap!.id).set(payload, SetOptions(merge: true));
-    } else {
-      final doc = await _itemsCol.add(payload);
-      await _stockRef(doc.id).set(
-        {'itemId': doc.id, 'qtyOnHand': 0, 'updatedAt': now, 'unitLabel': payload['unitLabel']},
-        SetOptions(merge: true),
-      );
-    }
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Intrant enregistré ✅')));
-    }
+    final ts=data['updatedAt'];
+    try {
+      await BusinessApi.call('nkSaveItem',{'itemId':itemSnap?.id,'name':name,'category':catCtrl.text.trim(),'type':typeCtrl.text.trim(),'unitLabel':unitCtrl.text.trim(),'expectedStamp':ts is Timestamp?'${ts.seconds}:${ts.nanoseconds}':ts?.toString(),'requestId':BusinessApi.newRequestId()});
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Intrant enregistré'),backgroundColor:Colors.green));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Erreur : $e'),backgroundColor:Colors.red));}
   }
 
   Future<void> _openAdjustDialog({required String itemId, required String name, required String unitLabel}) async {
@@ -109,11 +92,11 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
               const SizedBox(height: 10),
               TextField(
                 controller: qtyCtrl,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(decimal:true,signed:true),
                 decoration: InputDecoration(labelText: 'Variation', suffixText: unitLabel.isNotEmpty ? unitLabel : 'unité'),
               ),
               const SizedBox(height: 10),
-              TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Motif (optionnel)')),
+              TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Motif obligatoire')),
             ],
           ),
         ),
@@ -126,33 +109,13 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
 
     if (ok != true) return;
 
-    final delta = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-    if (delta == 0) return;
-
-    final now = FieldValue.serverTimestamp();
-
-    await _db.runTransaction((tx) async {
-      final sRef = _stockRef(itemId);
-      final sSnap = await tx.get(sRef);
-      final cur = _asInt(sSnap.data()?['qtyOnHand']);
-      final next = cur + delta;
-      if (next < 0) throw Exception('Stock insuffisant (actuel=$cur, delta=$delta)');
-
-      tx.set(
-        sRef,
-        {
-          'itemId': itemId,
-          'qtyOnHand': FieldValue.increment(delta),
-          'updatedAt': now,
-          'lastReason': reasonCtrl.text.trim(),
-        },
-        SetOptions(merge: true),
-      );
-    });
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Stock mis à jour ✅')));
-    }
+    try {
+      final raw=qtyCtrl.text.trim();
+      final delta=raw.startsWith('-')?-DecimalQuantity.parse(raw.substring(1)):DecimalQuantity.parse(raw.startsWith('+')?raw.substring(1):raw);
+      if(delta==0||reasonCtrl.text.trim().isEmpty) throw const FormatException('Variation non nulle et motif obligatoires.');
+      await BusinessApi.call('nkAdjustItemStock',{'itemId':itemId,'delta':delta,'reason':reasonCtrl.text.trim(),'requestId':BusinessApi.newRequestId()});
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Stock mis à jour'),backgroundColor:Colors.green));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Erreur : $e. Vérifiez le stock avant de réessayer.'),backgroundColor:Colors.red));}
   }
 
   @override
@@ -252,7 +215,7 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
                               stream: _stockRef(d.id).snapshots(),
                               builder: (context, sSnap) {
                                 final sData = sSnap.data?.data() ?? <String, dynamic>{};
-                                final qty = _asInt(sData['qtyOnHand']);
+                                final qty = DecimalQuantity.display(sData['qtyOnHand'] ?? sData['qty']);
                                 return Column(
                                   children: [
                                     Row(

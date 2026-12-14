@@ -57,6 +57,8 @@ class TransferService {
     required String depotName,
     required Map<String, int> goodOutByGrade,
     required int brokenOut,
+    required String dateIso,
+    String regularizationReason = '',
     String source = 'mobile_app',
   }) async {
     print('🔄 [TRANSFER] Début du transfert vers $depotName');
@@ -64,7 +66,18 @@ class TransferService {
     final farmRef = _farmRef();
     final farmGlobalRef = farmRef.collection('stocks_eggs').doc('FARM_GLOBAL');
     final transferRef = farmRef.collection('egg_movements').doc();
-    final dateIso = DateTime.now().toIso8601String().substring(0, 10);
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final parsed = DateTime.tryParse(dateIso);
+    final reason = regularizationReason.trim();
+    if (parsed == null ||
+        !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(dateIso) ||
+        parsed.toIso8601String().substring(0, 10) != dateIso ||
+        dateIso.compareTo(today) > 0) {
+      return {'success': false, 'error': 'Date de livraison invalide ou future.'};
+    }
+    if (dateIso != today && reason.isEmpty) {
+      return {'success': false, 'error': 'Motif de régularisation obligatoire.'};
+    }
 
     final goodTotalOut = goodOutByGrade.values.fold<int>(0, (a, b) => a + b);
 
@@ -191,6 +204,8 @@ class TransferService {
           'createdAt': now,
           'sentAt': now,
           'date': dateIso,
+          'isRegularization': dateIso != today,
+          if (reason.isNotEmpty) 'regularizationReason': reason,
           'from': {'kind': 'FARM', 'id': farmId, 'name': 'Ferme'},
           'to': {'kind': 'DEPOT', 'id': depotId, 'name': depotName},
           'goodByGrade': goodOutByGrade,

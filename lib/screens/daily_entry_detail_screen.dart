@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../services/quantity_decimal.dart';
 import '../models/building.dart';
 import '../services/item_service.dart';
 import 'daily_entry_edit_screen.dart';
@@ -176,7 +177,7 @@ class DailyEntryDetailScreen extends StatelessWidget {
             Row(
               children: [
                 const SizedBox(width: 80, child: Text('Quantité')),
-                Expanded(child: Text('${feed['bags50'] ?? 0} sacs')),
+                Expanded(child: Text('${DecimalQuantity.display(feed['bags50'])} sacs')),
               ],
             ),
             if (itemId.isNotEmpty)

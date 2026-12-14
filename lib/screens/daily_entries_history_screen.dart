@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../services/quantity_decimal.dart';
 
 import '../models/building.dart';
 import 'daily_entry_detail_screen.dart';
@@ -176,7 +177,7 @@ class _DailyEntriesHistoryScreenState extends State<DailyEntriesHistoryScreen> {
       totalEggs += goodByGrade[g] as int? ?? 0;
     }
 
-    final feedBags = feed['bags50'] as int? ?? 0;
+    final feedBags = feed['bags50'] as num? ?? 0;
     final waterL = water['liters'] as int? ?? 0;
     final mortQty = mort['qty'] as int? ?? 0;
     final traysQty = trays['qtyTrays'] as int? ?? 0;
@@ -187,7 +188,7 @@ class _DailyEntriesHistoryScreenState extends State<DailyEntriesHistoryScreen> {
     final parts = <String>[];
     if (totalEggs > 0) parts.add("Ponte $totalEggs");
     if (brokenTotal > 0) parts.add("Casses $brokenTotal");
-    if (feedBags > 0) parts.add("Alim $feedBags sacs");
+    if (feedBags > 0) parts.add("Alim ${DecimalQuantity.display(feedBags)} sacs");
     if (waterL > 0) parts.add("Eau $waterL L");
     if (traysQty > 0) parts.add("Alvéoles $traysQty");
     if (mortQty > 0) parts.add("Mort $mortQty");
@@ -306,13 +307,13 @@ class _DailyEntriesHistoryScreenState extends State<DailyEntriesHistoryScreen> {
             .where('date', isEqualTo: dateIso)
             .get();
 
-        int bagsTotal = 0;
-        int kgTotal = 0;
+        double bagsTotal = 0;
+        double kgTotal = 0;
         String? feedItemId;
         for (final f in feedSnap.docs) {
           final fd = f.data();
-          bagsTotal += (fd['bags50'] ?? 0) as int;
-          kgTotal += (fd['kgTotal'] ?? 0) as int;
+          bagsTotal += (fd['bags50'] ?? 0) as num;
+          kgTotal += (fd['kgTotal'] ?? 0) as num;
           feedItemId ??= (fd['feedItemId'] ?? '').toString();
         }
         final feed = (bagsTotal > 0 || feedSnap.docs.isNotEmpty)
@@ -446,17 +447,6 @@ class _DailyEntriesHistoryScreenState extends State<DailyEntriesHistoryScreen> {
             tooltip: "Rafraîchir",
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _importing ? null : () => _importHistory(maxDays: 180, limit: 300),
-        icon: _importing
-            ? const SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        )
-            : const Icon(Icons.download),
-        label: Text(_importing ? "Import..." : "Importer l'historique"),
       ),
       body: Column(
         children: [

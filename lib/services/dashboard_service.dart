@@ -279,7 +279,7 @@ class DashboardService {
 
         if (stockSnap.exists) {
           final data = stockSnap.data()!;
-          final qty = _toInt(data['qtyOnHand']);
+          final qty = ((data['qtyOnHand'] ?? data['qty']) as num?)?.toDouble() ?? 0;
 
           if (qty <= threshold) {
             critical.add({

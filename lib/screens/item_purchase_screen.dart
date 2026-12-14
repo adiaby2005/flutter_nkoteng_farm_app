@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../services/business_api.dart';
 import '../services/purchase_service.dart';
 
 class ItemPurchaseScreen extends StatefulWidget {
@@ -27,6 +29,7 @@ class _ItemPurchaseScreenState extends State<ItemPurchaseScreen> {
 
   DateTime _purchaseDate = DateTime.now();
   bool _saving = false;
+  String? _requestId, _fingerprint;
   String? _message;
 
   @override
@@ -73,7 +76,10 @@ class _ItemPurchaseScreenState extends State<ItemPurchaseScreen> {
     });
 
     try {
+      final fp=jsonEncode([widget.itemId,quantity,unitPrice,_purchaseDate.millisecondsSinceEpoch,_supplierCtrl.text.trim(),_invoiceCtrl.text.trim(),_notesCtrl.text.trim()]);
+      if(_fingerprint!=fp){_fingerprint=fp;_requestId=BusinessApi.newRequestId();}
       await PurchaseService.addPurchase(
+        requestId:_requestId,
         itemId: widget.itemId,
         quantity: quantity,
         unitPrice: unitPrice,

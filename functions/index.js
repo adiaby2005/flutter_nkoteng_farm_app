@@ -338,3 +338,11 @@ exports.nkTransferSubjects=functions.https.onCall((d,c)=>buildingHandlers().tran
 exports.nkAssignBusinessScopes=functions.https.onCall((d,c)=>buildingHandlers().assignScopes(d,c));
 
 exports.nkEditActiveSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().editLot(d,c));
+
+// NK05B / NK06A / NK07A / NK08A — clôture, achats et rapport transactionnel.
+const dailyHandlers=()=>require('./daily_business')({db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
+exports.nkSaveDailyReport=functions.https.onCall((d,c)=>dailyHandlers().save(d,c));
+exports.nkAddPurchase=functions.https.onCall((d,c)=>dailyHandlers().purchase(d,c));
+exports.nkCloseSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().closeLot(d,c));
+exports.nkSaveItem=functions.https.onCall((d,c)=>dailyHandlers().saveItem(d,c));
+exports.nkAdjustItemStock=functions.https.onCall((d,c)=>dailyHandlers().adjustItem(d,c));

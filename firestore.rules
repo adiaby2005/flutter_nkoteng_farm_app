@@ -86,25 +86,19 @@ service cloud.firestore {
       // Building active lots
       match /building_active_lots/{buildingId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'BUILDING_ACTIVE_LOTS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'BUILDING_ACTIVE_LOTS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'BUILDING_ACTIVE_LOTS_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'BUILDING_ACTIVE_LOTS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Daily entries
       match /daily_entries/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_ENTRIES_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_ENTRIES_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_ENTRIES_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'DAILY_ENTRIES_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Daily mortality
       match /daily_mortality/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_MORTALITY_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_MORTALITY_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_MORTALITY_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'DAILY_MORTALITY_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Dépenses diverses (électricité, eau, transport, etc.)
@@ -118,33 +112,25 @@ service cloud.firestore {
       // Items (catalogue)
       match /items/{docId} {
         allow read: if (isAnyActiveUser(farmId)) && hasPermission(farmId, 'ITEMS_READ');
-        allow create: if (isAdmin(farmId) || isVet(farmId)) && hasPermission(farmId, 'ITEMS_CREATE');
-        allow update: if (isAdmin(farmId) || isVet(farmId)) && hasPermission(farmId, 'ITEMS_UPDATE');
-        allow delete: if (isAdmin(farmId) || isVet(farmId)) && hasPermission(farmId, 'ITEMS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Stocks items
       match /stocks_items/{docId} {
         allow read: if (isAnyActiveUser(farmId)) && hasPermission(farmId, 'STOCKS_ITEMS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'STOCKS_ITEMS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'STOCKS_ITEMS_UPDATE');
-        allow delete: if (isAdmin(farmId) || isVet(farmId)) && hasPermission(farmId, 'STOCKS_ITEMS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // ✅ Purchases - Achats (VET et ADMIN peuvent voir et créer)
       match /purchases/{docId} {
         allow read: if (isPurchaser(farmId)) && hasPermission(farmId, 'PURCHASES_READ');
-        allow create: if (isPurchaser(farmId)) && hasPermission(farmId, 'PURCHASES_CREATE');
-        allow update: if (isPurchaser(farmId)) && hasPermission(farmId, 'PURCHASES_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'PURCHASES_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Items movements
       match /items_movements/{docId} {
         allow read: if (isAnyActiveUser(farmId)) && hasPermission(farmId, 'ITEMS_MOVEMENTS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'ITEMS_MOVEMENTS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'ITEMS_MOVEMENTS_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'ITEMS_MOVEMENTS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Dépôts
@@ -182,25 +168,19 @@ service cloud.firestore {
       // Stocks subjects
       match /stocks_subjects/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'STOCKS_SUBJECTS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'STOCKS_SUBJECTS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'STOCKS_SUBJECTS_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'STOCKS_SUBJECTS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Subjects lots
       match /subjects_lots/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'SUBJECTS_LOTS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'SUBJECTS_LOTS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'SUBJECTS_LOTS_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'SUBJECTS_LOTS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Lots
       match /lots/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'LOTS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'LOTS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'LOTS_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'LOTS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Subjects movements
@@ -224,25 +204,19 @@ service cloud.firestore {
       // Daily supplies consumption
       match /daily_supplies_consumption/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_SUPPLIES_CONSUMPTION_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_SUPPLIES_CONSUMPTION_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_SUPPLIES_CONSUMPTION_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'DAILY_SUPPLIES_CONSUMPTION_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Daily entry adjustments
       match /daily_entry_adjustments/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_ENTRY_ADJUSTMENTS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_ENTRY_ADJUSTMENTS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_ENTRY_ADJUSTMENTS_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'DAILY_ENTRY_ADJUSTMENTS_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
 
       // Daily feed consumption
       match /daily_feed_consumption/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_FEED_CONSUMPTION_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_FEED_CONSUMPTION_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'DAILY_FEED_CONSUMPTION_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'DAILY_FEED_CONSUMPTION_DELETE');
+        allow write: if false; // NK05B/NK06A/NK07A : écritures serveur uniquement.
       }
     }
   }

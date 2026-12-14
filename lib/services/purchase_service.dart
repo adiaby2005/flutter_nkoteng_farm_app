@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'business_api.dart';
 
 class PurchaseService {
   static const String farmId = 'farm_nkoteng';
@@ -26,57 +27,9 @@ class PurchaseService {
     String? invoiceNumber,
     String? notes,
     String source = 'mobile_app',
+    String? requestId,
   }) async {
-    if (quantity <= 0) throw Exception("La quantité doit être > 0");
-    if (unitPrice < 0) throw Exception("Le prix unitaire ne peut être négatif");
-
-    final purchaseRef = _purchasesCol().doc();
-    final stockRef = _stockRef(itemId);
-    final now = FieldValue.serverTimestamp();
-
-    // Récupérer le nom de l'item pour l'historique
-    final itemSnap = await _itemsCol().doc(itemId).get();
-    final itemName = itemSnap.exists ? (itemSnap.data()?['name'] ?? 'Inconnu') : 'Inconnu';
-    final itemUnit = itemSnap.exists ? (itemSnap.data()?['unit'] ?? 'unité') : 'unité';
-
-    await _db.runTransaction((tx) async {
-      // Lire le stock actuel
-      final stockSnap = await tx.get(stockRef);
-      final stockData = stockSnap.data() ?? {};
-      final currentQty = (stockData['qtyOnHand'] as num?)?.toInt() ??
-          (stockData['qty'] as num?)?.toInt() ?? 0;
-
-      // Mettre à jour le stock
-      tx.set(
-        stockRef,
-        {
-          'qtyOnHand': currentQty + quantity,
-          'lastPurchaseDate': purchaseDate,
-          'lastPurchasePrice': unitPrice,
-          'updatedAt': now,
-        },
-        SetOptions(merge: true),
-      );
-
-      // Enregistrer l'achat
-      tx.set(purchaseRef, {
-        'itemId': itemId,
-        'itemName': itemName,
-        'itemUnit': itemUnit,
-        'quantity': quantity,
-        'unitPrice': unitPrice,
-        'totalAmount': quantity * unitPrice,
-        'purchaseDate': purchaseDate,
-        'supplier': supplier?.trim().isEmpty ?? true ? null : supplier?.trim(),
-        'invoiceNumber': invoiceNumber?.trim().isEmpty ?? true ? null : invoiceNumber?.trim(),
-        'notes': notes?.trim().isEmpty ?? true ? null : notes?.trim(),
-        'createdAt': now,
-        'updatedAt': now,
-        'source': source,
-      });
-    });
-
-    print('✅ Achat enregistré: ${quantity} x ${itemName}');
+    await BusinessApi.call('nkAddPurchase', {'itemId':itemId,'quantity':quantity,'unitPrice':unitPrice,'purchaseDateMs':purchaseDate.millisecondsSinceEpoch,'supplier':supplier,'invoiceNumber':invoiceNumber,'notes':notes,'requestId':requestId??BusinessApi.newRequestId()});
   }
 
   /// Récupère l'historique des achats d'un item

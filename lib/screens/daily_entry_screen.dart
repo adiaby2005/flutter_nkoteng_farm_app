@@ -1,11 +1,12 @@
 import 'dart:math';
+import 'dart:convert';
+import '../services/business_api.dart';
+import '../services/quantity_decimal.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/building.dart';
 import '../services/active_lot_service.dart';
-import '../services/egg_stock_sync_service.dart';
 
 class DailyEntryScreen extends StatefulWidget {
   final Building building;
@@ -44,7 +45,9 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
 
   static const double _defaultFeedKgPerBirdPerDay = 0.12;
   double? _feedEstimatedKg;
-  int? _feedStockOnHand;
+  double? _feedStockOnHand;
+  String? _dailyRequestId;
+  String? _dailyFingerprint;
 
   // trays
   String? _selectedTrayItemId;
@@ -123,6 +126,13 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
   }
 
   int _parseInt(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
+  int _strictInt(TextEditingController c) {
+    final t=c.text.trim();
+    if(t.isEmpty) return 0;
+    final q=int.tryParse(t);
+    if(q==null || q<0) throw const FormatException('Quantité entière positive attendue.');
+    return q;
+  }
 
   int _traysToEggs(int trays) => trays * 30;
 
@@ -297,7 +307,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
       if (!mounted) return;
       setState(() {
         if (isFeed) {
-          _feedStockOnHand = qty;
+          _feedStockOnHand = ((data?['qtyOnHand'] ?? data?['qty']) as num?)?.toDouble() ?? 0;
           _feedUnit = unit.isEmpty ? 'sacs' : unit;
         } else {
           _trayStockOnHand = qty;
@@ -486,868 +496,48 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
   // =========================
   Future<void> _saveAll() async {
     if (_saving) return;
-
-    final dateIso = _dateIso(_date);
-    final selectedDate = _date;
-
-    _validateIsolated1to29OrEmpty(_smallIsolatedCtrl, "SMALL");
-    _validateIsolated1to29OrEmpty(_mediumIsolatedCtrl, "MEDIUM");
-    _validateIsolated1to29OrEmpty(_largeIsolatedCtrl, "LARGE");
-    _validateIsolated1to29OrEmpty(_xlIsolatedCtrl, "XL");
-    _validateIsolated1to29OrEmpty(_brokenIsolatedCtrl, "Casses");
-
     setState(() => _saving = true);
-
     try {
-      final isPastDate = selectedDate.isBefore(DateTime.now().subtract(const Duration(days: 1)));
-
-      if (isPastDate) {
-        await _handlePastDateEntry(dateIso, selectedDate);
-      } else {
-        await _executeNormalSave(dateIso);
+      final isolated=[_smallIsolatedCtrl,_mediumIsolatedCtrl,_largeIsolatedCtrl,_xlIsolatedCtrl,_brokenIsolatedCtrl];
+      for(final c in isolated) {
+        if(_strictInt(c)>29) throw const FormatException('Œufs isolés : maximum 29.');
       }
-
-      _snack("✅ Saisie enregistrée", ok: true);
-    } catch (e) {
-      _snack("❌ Erreur: $e", ok: false);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _executeNormalSave(String dateIso) async {
-    print('🟡 Mode normal - sauvegarde pour $dateIso');
-
-    final eggsRes = await _saveEggsAndBrokenDelta(dateIso);
-    final feedRes = await _saveFeedDeltaSimple(dateIso);
-    final trayRes = await _saveTrayUsage(dateIso);
-    final waterRes = await _saveWaterIfAny(dateIso);
-    final vetRes = await _saveVetDelta(dateIso);
-    final mortRes = await _saveMortalitySafe(dateIso);
-
-    final parts = <String>[
-      if (eggsRes != null) eggsRes,
-      if (feedRes != null) feedRes,
-      if (trayRes != null) trayRes,
-      if (waterRes != null) waterRes,
-      if (vetRes != null) vetRes,
-      if (mortRes != null) mortRes,
-    ];
-  }
-
-  Future<void> _handlePastDateEntry(String dateIso, DateTime selectedDate) async {
-    print('🟡 Mode rattrapage - sauvegarde pour $dateIso');
-
-    final farmRef = _farmRef();
-    final entryRef = _dailyEntryRef(dateIso);
-    final buildingStockRef = farmRef.collection('stocks_eggs').doc('BUILDING_${widget.building.id}');
-
-    final newSmall = _traysToEggs(_parseInt(_smallTraysCtrl)) + _isolatedEggs(_smallIsolatedCtrl);
-    final newMedium = _traysToEggs(_parseInt(_mediumTraysCtrl)) + _isolatedEggs(_mediumIsolatedCtrl);
-    final newLarge = _traysToEggs(_parseInt(_largeTraysCtrl)) + _isolatedEggs(_largeIsolatedCtrl);
-    final newXl = _traysToEggs(_parseInt(_xlTraysCtrl)) + _isolatedEggs(_xlIsolatedCtrl);
-    final newBroken = _traysToEggs(_parseInt(_brokenTraysCtrl)) + _isolatedEggs(_brokenIsolatedCtrl);
-    final newGoodTotal = newSmall + newMedium + newLarge + newXl;
-
-    print('📊 VALEURS À AJOUTER: +$newGoodTotal œufs');
-
-    await _db.runTransaction((tx) async {
-      final entrySnap = await tx.get(entryRef);
-      if (entrySnap.exists) {
-        throw Exception("⚠️ Cette date a déjà une saisie. Utilisez l'écran de modification.");
+      final eggs = <String,int>{'SMALL':_strictInt(_smallTraysCtrl)*30+_strictInt(_smallIsolatedCtrl),'MEDIUM':_strictInt(_mediumTraysCtrl)*30+_strictInt(_mediumIsolatedCtrl),'LARGE':_strictInt(_largeTraysCtrl)*30+_strictInt(_largeIsolatedCtrl),'XL':_strictInt(_xlTraysCtrl)*30+_strictInt(_xlIsolatedCtrl)};
+      final broken=_strictInt(_brokenTraysCtrl)*30+_strictInt(_brokenIsolatedCtrl);
+      final bags=DecimalQuantity.parse(_feedBagsCtrl.text);
+      final cartons=_strictInt(_trayCartonsCtrl), trays=_strictInt(_trayTraysCtrl);
+      final liters=_strictInt(_waterLitersCtrl), mort=_strictInt(_mortalityQtyCtrl);
+      final vetItems=<Map<String,dynamic>>[];
+      if(!_noVetTreatment) {
+        for(final line in _vetLines) {
+          final qty=_strictInt(line.qtyCtrl);
+          if(qty>0) vetItems.add({'itemId':line.itemId,'qtyUsed':qty});
+        }
       }
-
-      final buildingSnap = await tx.get(buildingStockRef);
-      final buildingData = buildingSnap.data() ?? <String, dynamic>{};
-      final currentEggs = buildingData['eggsByGrade'] as Map? ?? {};
-
-      final currentSmall = _asInt(currentEggs['SMALL']);
-      final currentMedium = _asInt(currentEggs['MEDIUM']);
-      final currentLarge = _asInt(currentEggs['LARGE']);
-      final currentXl = _asInt(currentEggs['XL']);
-      final currentBroken = _asInt(buildingData['brokenTotalEggs']);
-
-      print('📊 STOCK ACTUEL: $currentSmall, $currentMedium, $currentLarge, $currentXl, casses: $currentBroken');
-
-      final newSmallTotal = currentSmall + newSmall;
-      final newMediumTotal = currentMedium + newMedium;
-      final newLargeTotal = currentLarge + newLarge;
-      final newXlTotal = currentXl + newXl;
-      final newBrokenTotal = currentBroken + newBroken;
-
-      tx.set(
-        entryRef,
-        {
-          'date': dateIso,
-          'buildingId': widget.building.id,
-          'eggs': {
-            'goodByGrade': {
-              'SMALL': newSmall,
-              'MEDIUM': newMedium,
-              'LARGE': newLarge,
-              'XL': newXl,
-            },
-            'brokenTotalEggs': newBroken,
-            'savedAt': FieldValue.serverTimestamp(),
-          },
-          'updatedAt': FieldValue.serverTimestamp(),
-          'source': 'past_entry_catchup',
-        },
-        SetOptions(merge: true),
-      );
-
-      tx.set(
-        buildingStockRef,
-        {
-          'eggsByGrade': {
-            'SMALL': newSmallTotal,
-            'MEDIUM': newMediumTotal,
-            'LARGE': newLargeTotal,
-            'XL': newXlTotal,
-          },
-          'brokenTotalEggs': newBrokenTotal,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
-    });
-
-    await _saveFeedDeltaSimple(dateIso);
-    await _saveTrayUsage(dateIso);
-    await _saveWaterIfAny(dateIso);
-    await _saveVetDelta(dateIso);
-    await _saveMortalitySafe(dateIso);
-
-    _clearEggsInputs();
-  }
-
-  // =========================
-  // EGGS + BROKEN - VERSION CORRIGÉE
-  // =========================
-  Future<String?> _saveEggsAndBrokenDelta(String dateIso) async {
-    // Lecture des valeurs saisies avec conversion explicite en int
-    final newSmall = (_traysToEggs(_parseInt(_smallTraysCtrl)) + _isolatedEggs(_smallIsolatedCtrl)).toInt();
-    final newMedium = (_traysToEggs(_parseInt(_mediumTraysCtrl)) + _isolatedEggs(_mediumIsolatedCtrl)).toInt();
-    final newLarge = (_traysToEggs(_parseInt(_largeTraysCtrl)) + _isolatedEggs(_largeIsolatedCtrl)).toInt();
-    final newXl = (_traysToEggs(_parseInt(_xlTraysCtrl)) + _isolatedEggs(_xlIsolatedCtrl)).toInt();
-    final newBroken = (_traysToEggs(_parseInt(_brokenTraysCtrl)) + _isolatedEggs(_brokenIsolatedCtrl)).toInt();
-    final newGoodTotal = newSmall + newMedium + newLarge + newXl;
-
-    print('📊 NOUVELLE SAISIE: $newSmall, $newMedium, $newLarge, $newXl = $newGoodTotal, casses: $newBroken');
-
-    if (newGoodTotal < 0 || newBroken < 0) {
-      throw Exception("Oeufs : valeurs négatives interdites.");
-    }
-    if (newGoodTotal == 0 && newBroken == 0) return null;
-
-    final farmRef = _farmRef();
-    final entryRef = _dailyEntryRef(dateIso);
-    final buildingStockRef = farmRef.collection('stocks_eggs').doc('BUILDING_${widget.building.id}');
-
-    int oldGoodTotal = 0, oldBroken = 0;
-    int deltaGoodTotal = 0, deltaBroken = 0;
-    int deltaSmall = 0, deltaMedium = 0, deltaLarge = 0, deltaXl = 0;
-
-    await _db.runTransaction((tx) async {
-      // Lecture de l'entrée existante
-      final entrySnap = await tx.get(entryRef);
-      final entry = entrySnap.data() ?? <String, dynamic>{};
-      final eggs = (entry['eggs'] is Map) ? Map<String, dynamic>.from(entry['eggs'] as Map) : <String, dynamic>{};
-      final oldGoodByGrade = (eggs['goodByGrade'] is Map)
-          ? Map<String, dynamic>.from(eggs['goodByGrade'] as Map)
-          : <String, dynamic>{};
-
-      // Anciennes valeurs avec conversion explicite en int
-      final oldSmall = (_asInt(oldGoodByGrade['SMALL'])).toInt();
-      final oldMedium = (_asInt(oldGoodByGrade['MEDIUM'])).toInt();
-      final oldLarge = (_asInt(oldGoodByGrade['LARGE'])).toInt();
-      final oldXl = (_asInt(oldGoodByGrade['XL'])).toInt();
-      oldBroken = (_asInt(eggs['brokenTotalEggs'])).toInt();
-      oldGoodTotal = oldSmall + oldMedium + oldLarge + oldXl;
-
-      print('📊 ANCIENNE SAISIE: $oldSmall, $oldMedium, $oldLarge, $oldXl = $oldGoodTotal, casses: $oldBroken');
-
-      // Calcul des deltas avec conversion explicite en int
-      deltaSmall = (newSmall - oldSmall).toInt();
-      deltaMedium = (newMedium - oldMedium).toInt();
-      deltaLarge = (newLarge - oldLarge).toInt();
-      deltaXl = (newXl - oldXl).toInt();
-      deltaBroken = (newBroken - oldBroken).toInt();
-      deltaGoodTotal = (newGoodTotal - oldGoodTotal).toInt();
-
-      print('📊 VALEURS DES DELTAS DANS LA TRANSACTION:');
-      print('   - deltaSmall: $deltaSmall (${deltaSmall.runtimeType})');
-      print('   - deltaMedium: $deltaMedium (${deltaMedium.runtimeType})');
-      print('   - deltaLarge: $deltaLarge (${deltaLarge.runtimeType})');
-      print('   - deltaXl: $deltaXl (${deltaXl.runtimeType})');
-      print('   - deltaBroken: $deltaBroken (${deltaBroken.runtimeType})');
-      print('   - deltaGoodTotal: $deltaGoodTotal (${deltaGoodTotal.runtimeType})');
-
-      if (deltaSmall == 0 && deltaMedium == 0 && deltaLarge == 0 && deltaXl == 0 && deltaBroken == 0) {
-        print('ℹ️ Aucun changement détecté');
-        return;
-      }
-
-      // Lire le stock actuel du bâtiment
-      final buildingSnap = await tx.get(buildingStockRef);
-      final buildingData = buildingSnap.data() ?? <String, dynamic>{};
-      final currentEggsByGrade = buildingData['eggsByGrade'] as Map? ?? {};
-
-      print('📊 STOCK BÂTIMENT AVANT:');
-      print('   - SMALL: ${_asInt(currentEggsByGrade['SMALL'])}');
-      print('   - MEDIUM: ${_asInt(currentEggsByGrade['MEDIUM'])}');
-      print('   - LARGE: ${_asInt(currentEggsByGrade['LARGE'])}');
-      print('   - XL: ${_asInt(currentEggsByGrade['XL'])}');
-      print('   - CASSES: ${_asInt(buildingData['brokenTotalEggs'])}');
-
-      // ✅ Mise à jour du stock du bâtiment avec UPDATE au lieu de SET
-      final Map<String, dynamic> stockUpdate = {
-        'updatedAt': FieldValue.serverTimestamp(),
-        'source': 'daily_entry',
-        'buildingId': widget.building.id,
+      final sections=<String,dynamic>{
+        if(eggs.values.any((q)=>q>0)||broken>0) 'eggs':{'goodByGrade':eggs,'brokenTotalEggs':broken},
+        if(bags>0) 'feed':{'feedItemId':_selectedFeedItemId,'bags50':bags},
+        if(cartons>0||trays>0) 'traysUsage':{'itemId':_selectedTrayItemId,'cartons':cartons,'trays':trays},
+        if(liters>0||_waterNoteCtrl.text.trim().isNotEmpty) 'water':{'mode':_waterMode,'liters':liters,'note':_waterNoteCtrl.text.trim()},
+        if(mort>0||_mortalityCauseCtrl.text.trim().isNotEmpty||_mortalityNoteCtrl.text.trim().isNotEmpty) 'mortality':{'qty':mort,'cause':_mortalityCauseCtrl.text.trim(),'note':_mortalityNoteCtrl.text.trim()},
+        if(!_noVetTreatment && (vetItems.isNotEmpty||_vetNoteCtrl.text.trim().isNotEmpty)) 'vet':{'none':false,'items':vetItems,'note':_vetNoteCtrl.text.trim()},
       };
-
-      // Incrémenter tous les champs (même avec delta=0, ça ne fait rien)
-      stockUpdate['eggsByGrade.SMALL'] = FieldValue.increment(deltaSmall);
-      stockUpdate['eggsByGrade.MEDIUM'] = FieldValue.increment(deltaMedium);
-      stockUpdate['eggsByGrade.LARGE'] = FieldValue.increment(deltaLarge);
-      stockUpdate['eggsByGrade.XL'] = FieldValue.increment(deltaXl);
-      stockUpdate['brokenTotalEggs'] = FieldValue.increment(deltaBroken);
-
-      if (!buildingSnap.exists) {
-        // Le document n'existe pas, le créer
-        tx.set(buildingStockRef, {
-          'eggsByGrade': {
-            'SMALL': deltaSmall > 0 ? deltaSmall : 0,
-            'MEDIUM': deltaMedium > 0 ? deltaMedium : 0,
-            'LARGE': deltaLarge > 0 ? deltaLarge : 0,
-            'XL': deltaXl > 0 ? deltaXl : 0,
-          },
-          'brokenTotalEggs': deltaBroken > 0 ? deltaBroken : 0,
-          'updatedAt': FieldValue.serverTimestamp(),
-          'source': 'daily_entry',
-          'buildingId': widget.building.id,
-        });
-      } else {
-        // Mettre à jour avec les incréments
-        tx.update(buildingStockRef, stockUpdate);
-      }
-
-      // Mise à jour de l'entrée journalière
-      tx.set(
-        entryRef,
-        {
-          'date': dateIso,
-          'buildingId': widget.building.id,
-          'eggs': {
-            'goodByGrade': {
-              'SMALL': newSmall,
-              'MEDIUM': newMedium,
-              'LARGE': newLarge,
-              'XL': newXl,
-            },
-            'brokenTotalEggs': newBroken,
-            'savedAt': FieldValue.serverTimestamp(),
-          },
-          'updatedAt': FieldValue.serverTimestamp(),
-          'source': 'mobile_app',
-        },
-        SetOptions(merge: true),
-      );
-
-      print('✅ Transaction effectuée pour BUILDING_${widget.building.id}');
-    });
-
-    _clearEggsInputs();
-
-    // ✅ VÉRIFICATION POST-TRANSACTION (2 secondes après)
-    Future.delayed(const Duration(seconds: 2), () async {
-      print('🔍 VÉRIFICATION POST-TRANSACTION (2s après)');
-      try {
-        // Lire le bâtiment A
-        final buildingASnap = await _farmRef()
-            .collection('stocks_eggs')
-            .doc('BUILDING_G3QPpQQVBZRQzSJ9UdKy')
-            .get();
-
-        if (buildingASnap.exists) {
-          final data = buildingASnap.data()!;
-          final eggs = data['eggsByGrade'] as Map? ?? {};
-          print('📊 BÂTIMENT A:');
-          print('   - SMALL: ${eggs['SMALL']}');
-          print('   - MEDIUM: ${eggs['MEDIUM']}');
-          print('   - LARGE: ${eggs['LARGE']}');
-          print('   - XL: ${eggs['XL']}');
-          print('   - CASSES: ${data['brokenTotalEggs']}');
-        }
-
-        // Lire le bâtiment B
-        final buildingBSnap = await _farmRef()
-            .collection('stocks_eggs')
-            .doc('BUILDING_qTTyGOsmHxl3L5yQovsD')
-            .get();
-
-        if (buildingBSnap.exists) {
-          final data = buildingBSnap.data()!;
-          final eggs = data['eggsByGrade'] as Map? ?? {};
-          print('📊 BÂTIMENT B:');
-          print('   - SMALL: ${eggs['SMALL']}');
-          print('   - MEDIUM: ${eggs['MEDIUM']}');
-          print('   - LARGE: ${eggs['LARGE']}');
-          print('   - XL: ${eggs['XL']}');
-          print('   - CASSES: ${data['brokenTotalEggs']}');
-        }
-
-        // Calculer le total
-        final totalSmall = (buildingASnap.data()?['eggsByGrade']?['SMALL'] ?? 0) +
-            (buildingBSnap.data()?['eggsByGrade']?['SMALL'] ?? 0);
-        final totalMedium = (buildingASnap.data()?['eggsByGrade']?['MEDIUM'] ?? 0) +
-            (buildingBSnap.data()?['eggsByGrade']?['MEDIUM'] ?? 0);
-        final totalLarge = (buildingASnap.data()?['eggsByGrade']?['LARGE'] ?? 0) +
-            (buildingBSnap.data()?['eggsByGrade']?['LARGE'] ?? 0);
-        final totalXl = (buildingASnap.data()?['eggsByGrade']?['XL'] ?? 0) +
-            (buildingBSnap.data()?['eggsByGrade']?['XL'] ?? 0);
-
-        print('📊 TOTAL FERME:');
-        print('   - SMALL: $totalSmall');
-        print('   - MEDIUM: $totalMedium');
-        print('   - LARGE: $totalLarge');
-        print('   - XL: $totalXl');
-        print('   - TOTAL: ${totalSmall + totalMedium + totalLarge + totalXl}');
-
-      } catch (e) {
-        print('❌ Erreur vérification: $e');
-      }
-    });
-
-    if (oldGoodTotal == 0 && oldBroken == 0) {
-      return "Oeufs OK (+$newGoodTotal / cassés +$newBroken)";
-    }
-    return "Oeufs OK (maj Δ bon=$deltaGoodTotal / Δ cassés=$deltaBroken)";
-  }
-
-  // =========================
-  // FEED
-  // =========================
-  Future<String?> _saveFeedDeltaSimple(String dateIso) async {
-    final newItemId = _selectedFeedItemId;
-    final newBags = _parseInt(_feedBagsCtrl).toInt();
-
-    if (newItemId == null || newItemId.isEmpty) return null;
-    if (newBags < 0) throw Exception("Aliments : quantité négative interdite.");
-    if (newBags == 0) return null;
-
-    final farmRef = _farmRef();
-    final entryRef = _dailyEntryRef(dateIso);
-    final stockRef = farmRef.collection('stocks_items').doc(newItemId);
-
-    await _db.runTransaction((tx) async {
-      final stockSnap = await tx.get(stockRef);
-      final stock = stockSnap.data();
-      final qtyOnHand = (stock?['qtyOnHand'] is num) ? (stock!['qtyOnHand'] as num).toInt() : 0;
-
-      if (qtyOnHand < newBags) {
-        throw Exception("Stock insuffisant: $qtyOnHand");
-      }
-
-      tx.set(
-        stockRef,
-        {
-          'qtyOnHand': qtyOnHand - newBags,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
-
-      tx.set(
-        entryRef,
-        {
-          'feed': {
-            'feedItemId': newItemId,
-            'bags50': newBags,
-            'savedAt': FieldValue.serverTimestamp(),
-          },
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
-    });
-
-    _feedBagsCtrl.text = "0";
-    return "Aliments OK (-$newBags)";
-  }
-
-  Future<String?> _saveTrayUsage(String dateIso) async {
-    final cartons = _asInt(_trayCartonsCtrl.text).toInt();
-    final trays = _asInt(_trayTraysCtrl.text).toInt();
-    final totalTrays = (cartons * 12) + trays;
-
-    if ((_selectedTrayItemId == null || _selectedTrayItemId!.isEmpty) && totalTrays > 0) {
-      return "Veuillez sélectionner un type d'alvéole";
-    }
-    if (totalTrays <= 0) return null;
-
-    final farmRef = _db.collection('farms').doc(_farmId);
-    final entryRef = _dailyEntryRef(dateIso);
-    final itemId = _selectedTrayItemId!;
-    final stockRef = farmRef.collection('stocks_items').doc(itemId);
-
-    await _db.runTransaction((tx) async {
-      final stockSnap = await tx.get(stockRef);
-      final entrySnap = await tx.get(entryRef);
-
-      final stockData = stockSnap.data() ?? <String, dynamic>{};
-      final onHand = _asInt(stockData['qtyOnHand']).toInt();
-
-      final entryData = entrySnap.data() ?? <String, dynamic>{};
-      final prev = (entryData['traysUsage'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-      final prevItemId = _asStr(prev['itemId']);
-      final prevQty = _asInt(prev['qtyTrays']).toInt();
-
-      Map<String, dynamic>? prevStockData;
-      if (prevQty > 0 && prevItemId.isNotEmpty && prevItemId != itemId) {
-        final prevStockSnap = await tx.get(farmRef.collection('stocks_items').doc(prevItemId));
-        prevStockData = prevStockSnap.data();
-      }
-
-      final effectivePrevQty = (prevItemId == itemId) ? prevQty : 0;
-      final delta = totalTrays - effectivePrevQty;
-
-      if (delta > 0 && onHand < delta) {
-        throw Exception("Stock d'alvéoles insuffisant (dispo=$onHand, demandé=$delta)");
-      }
-
-      final now = FieldValue.serverTimestamp();
-
-      if (prevQty > 0 && prevItemId.isNotEmpty && prevItemId != itemId && prevStockData != null) {
-        final prevOnHand = _asInt(prevStockData?['qtyOnHand']).toInt();
-        final prevStockRef = farmRef.collection('stocks_items').doc(prevItemId);
-        tx.set(
-          prevStockRef,
-          {
-            'qtyOnHand': prevOnHand + prevQty,
-            'updatedAt': now,
-          },
-          SetOptions(merge: true),
-        );
-      }
-
-      tx.set(
-        stockRef,
-        {
-          'qtyOnHand': onHand - delta,
-          'updatedAt': now,
-        },
-        SetOptions(merge: true),
-      );
-
-      tx.set(
-        entryRef,
-        {
-          'date': dateIso,
-          'buildingId': widget.building.id,
-          'traysUsage': {
-            'itemId': itemId,
-            'qtyTrays': totalTrays,
-            'cartons': cartons,
-            'trays': trays,
-            'savedAt': now,
-          },
-          'updatedAt': now,
-          'source': 'mobile_app',
-        },
-        SetOptions(merge: true),
-      );
-    });
-
-    _trayCartonsCtrl.text = '0';
-    _trayTraysCtrl.text = '0';
-    await _refreshItemStockOnHand(itemId, isFeed: false);
-
-    return "Alvéoles enregistrées (-$totalTrays)";
-  }
-
-  // =========================
-  // WATER
-  // =========================
-  Future<String?> _saveWaterIfAny(String dateIso) async {
-    final liters = _parseInt(_waterLitersCtrl).toInt();
-    if (liters < 0) throw Exception("Eau : quantité négative interdite.");
-    if (liters == 0 && _waterNoteCtrl.text.trim().isEmpty) return null;
-
-    final farmRef = _farmRef();
-    final entryRef = _dailyEntryRef(dateIso);
-
-    final uniqueKey = ['WATER', _farmId, dateIso, widget.building.id, liters.toString(), _waterMode].join('|');
-    final lockRef = farmRef.collection('idempotency').doc(uniqueKey);
-
-    bool didWrite = false;
-
-    await _db.runTransaction((tx) async {
-      final lockSnap = await tx.get(lockRef);
-      if (lockSnap.exists) {
-        didWrite = false;
-        return;
-      }
-      didWrite = true;
-
-      tx.set(
-        entryRef,
-        {
-          'water': {
-            'mode': _waterMode,
-            'liters': liters,
-            'note': _waterNoteCtrl.text.trim().isEmpty ? null : _waterNoteCtrl.text.trim(),
-            'savedAt': FieldValue.serverTimestamp(),
-          },
-          'updatedAt': FieldValue.serverTimestamp(),
-          'source': 'mobile_app',
-        },
-        SetOptions(merge: true),
-      );
-
-      tx.set(lockRef, {'kind': 'DAILY_WATER', 'createdAt': FieldValue.serverTimestamp()});
-    });
-
-    if (!didWrite) return "Eau déjà enregistrée";
-
-    _waterNoteCtrl.clear();
-    _waterLitersCtrl.text = "0";
-    return "Eau OK ($liters L)";
-  }
-
-  // =========================
-  // VET
-  // =========================
-  Future<String?> _saveVetDelta(String dateIso) async {
-    final farmRef = _farmRef();
-    final entryRef = _dailyEntryRef(dateIso);
-
-    final Map<String, int> newUsed = {};
-    if (!_noVetTreatment) {
-      for (final line in _vetLines) {
-        final qty = _parseInt(line.qtyCtrl).toInt();
-        if (qty < 0) throw Exception("Vétérinaire : quantité négative interdite.");
-        if (qty == 0) continue;
-
-        final itemId = line.itemId;
-        if (itemId == null || itemId.isEmpty) {
-          throw Exception("Vétérinaire : veuillez sélectionner un produit.");
-        }
-        newUsed[itemId] = (newUsed[itemId] ?? 0) + qty;
-      }
-    }
-
-    final note = _noVetTreatment
-        ? null
-        : (_vetNoteCtrl.text.trim().isEmpty ? null : _vetNoteCtrl.text.trim());
-
-    await _db.runTransaction((tx) async {
-      final entrySnap = await tx.get(entryRef);
-      final entry = entrySnap.data() ?? <String, dynamic>{};
-      final vet = (entry['vet'] is Map) ? (entry['vet'] as Map) : <String, dynamic>{};
-      final oldItems = (vet['items'] is List) ? (vet['items'] as List) : const <dynamic>[];
-
-      final Map<String, int> oldUsed = {};
-      for (final it in oldItems) {
-        if (it is Map) {
-          final id = (it['itemId'] ?? '').toString();
-          final q = _asInt(it['qtyUsed']).toInt();
-          if (id.isNotEmpty && q > 0) oldUsed[id] = (oldUsed[id] ?? 0) + q;
-        }
-      }
-
-      final keys = <String>{...oldUsed.keys, ...newUsed.keys};
-
-      bool anyDelta = false;
-      final Map<String, int> deltaByItem = {};
-      for (final k in keys) {
-        final d = (newUsed[k] ?? 0) - (oldUsed[k] ?? 0);
-        if (d != 0) anyDelta = true;
-        deltaByItem[k] = d;
-      }
-
-      if (!anyDelta && ((_noVetTreatment && (oldUsed.isEmpty)) || (!_noVetTreatment && oldUsed.isNotEmpty))) {
-        tx.set(
-          entryRef,
-          {
-            'vet': {
-              'none': _noVetTreatment,
-              'items': _noVetTreatment
-                  ? <dynamic>[]
-                  : newUsed.entries
-                  .map((e) => {'itemId': e.key, 'qtyUsed': e.value, 'unitLabel': 'unité'})
-                  .toList(),
-              'note': note,
-              'savedAt': FieldValue.serverTimestamp(),
-            },
-            'updatedAt': FieldValue.serverTimestamp(),
-            'source': 'mobile_app',
-          },
-          SetOptions(merge: true),
-        );
-        return;
-      }
-
-      final Map<String, int> currentQtys = {};
-      final Map<String, Map<String, dynamic>> stockDataMap = {};
-
-      for (final entryItem in deltaByItem.entries) {
-        final itemId = entryItem.key;
-        final delta = entryItem.value;
-        if (delta == 0) continue;
-
-        final stockRef = farmRef.collection('stocks_items').doc(itemId);
-        final stockSnap = await tx.get(stockRef);
-        final stockData = stockSnap.data();
-        stockDataMap[itemId] = stockData ?? <String, dynamic>{};
-
-        final currentQty = (stockData?['qtyOnHand'] is num)
-            ? (stockData!['qtyOnHand'] as num).toInt()
-            : 0;
-        currentQtys[itemId] = currentQty;
-      }
-
-      for (final entryItem in deltaByItem.entries) {
-        final itemId = entryItem.key;
-        final delta = entryItem.value;
-        if (delta == 0) continue;
-
-        final currentQty = currentQtys[itemId]!;
-        final newQty = currentQty - delta;
-        if (newQty < 0) {
-          throw Exception("Stock véto insuffisant pour '$itemId' : $currentQty dispo, besoin ${delta.abs()}.");
-        }
-      }
-
-      final now = FieldValue.serverTimestamp();
-
-      for (final entryItem in deltaByItem.entries) {
-        final itemId = entryItem.key;
-        final delta = entryItem.value;
-        if (delta == 0) continue;
-
-        final currentQty = currentQtys[itemId]!;
-        final newQty = currentQty - delta;
-        final stockRef = farmRef.collection('stocks_items').doc(itemId);
-
-        tx.set(
-          stockRef,
-          {
-            'qtyOnHand': newQty,
-            'updatedAt': now,
-          },
-          SetOptions(merge: true),
-        );
-
-        final movRef = farmRef
-            .collection('items_movements')
-            .doc('VET_${widget.building.id}_${dateIso}_$itemId');
-
-        tx.set(
-          movRef,
-          {
-            'date': dateIso,
-            'type': 'OUT',
-            'itemId': itemId,
-            'qty': newUsed[itemId] ?? 0,
-            'unitLabel': stockDataMap[itemId]?['unitLabel'] ?? 'unité',
-            'from': {'kind': 'FARM'},
-            'to': {'kind': 'BUILDING', 'id': widget.building.id},
-            'reason': 'VET_TREATMENT',
-            'note': note,
-            'createdAt': now,
-            'updatedAt': now,
-            'source': 'mobile_app',
-          },
-          SetOptions(merge: true),
-        );
-      }
-
-      tx.set(
-        entryRef,
-        {
-          'vet': {
-            'none': _noVetTreatment,
-            'items': _noVetTreatment
-                ? <dynamic>[]
-                : newUsed.entries
-                .map((e) => {'itemId': e.key, 'qtyUsed': e.value, 'unitLabel': 'unité'})
-                .toList(),
-            'note': note,
-            'savedAt': now,
-          },
-          'updatedAt': now,
-          'source': 'mobile_app',
-        },
-        SetOptions(merge: true),
-      );
-    });
-
-    for (final l in _vetLines) {
-      l.qtyCtrl.text = "0";
-    }
-    _vetNoteCtrl.clear();
-
-    if (_noVetTreatment) return "Véto: aucun (maj)";
-    final total = newUsed.values.fold<int>(0, (a, b) => a + b);
-    if (total == 0) return null;
-    return "Véto OK (maj, total $total)";
-  }
-
-  // =========================
-  // Mortality
-  // =========================
-  Future<String?> _saveMortalitySafe(String dateIso) async {
-    final qty = _parseInt(_mortalityQtyCtrl).toInt();
-    if (qty < 0) throw Exception("Mortalité : quantité négative interdite.");
-
-    final hasAnyField =
-        qty != 0 || _mortalityCauseCtrl.text.trim().isNotEmpty || _mortalityNoteCtrl.text.trim().isNotEmpty;
-    if (!hasAnyField) return null;
-
-    final farmRef = _farmRef();
-
-    final activeLotSnap = await farmRef
-        .collection('building_active_lots')
-        .doc(widget.building.id)
-        .get(const GetOptions(source: Source.serverAndCache));
-    final activeLotData = activeLotSnap.data() ?? <String, dynamic>{};
-    final lotId = _asStr(activeLotData['lotId']);
-    final isActive = activeLotData['active'] == true;
-
-    if (qty > 0 && (!isActive || lotId.isEmpty)) {
-      throw Exception("Mortalité : aucun lot actif pour ce bâtiment.");
-    }
-
-    final mortRef = farmRef.collection('daily_mortality').doc('${dateIso}_${widget.building.id}');
-    final subjectsStockRef = farmRef.collection('stocks_subjects').doc('BUILDING_${widget.building.id}');
-    final lotSubjectsRef = lotId.isNotEmpty ? farmRef.collection('subjects_lots').doc(lotId) : null;
-
-    await _db.runTransaction((tx) async {
-      final prevMortSnap = await tx.get(mortRef);
-      final subjSnap = await tx.get(subjectsStockRef);
-
-      DocumentSnapshot<Map<String, dynamic>>? lotSnap;
-      if (lotSubjectsRef != null) {
-        lotSnap = await tx.get(lotSubjectsRef);
-      }
-
-      final prevMortData = prevMortSnap.data() ?? <String, dynamic>{};
-      final prevQty = _asInt(prevMortData['qty']).toInt();
-
-      final subjData = subjSnap.data() ?? <String, dynamic>{};
-
-      int activeSubjects = 0;
-      if (subjData.containsKey('totalOnHand')) {
-        activeSubjects = _asInt(subjData['totalOnHand']).toInt();
-      } else {
-        activeSubjects = _activeSubjectsFromStock(subjData).toInt();
-      }
-
-      final delta = qty - prevQty;
-
-      if (delta > 0 && activeSubjects < delta) {
-        throw Exception("Mortalité : stock insuffisant ($activeSubjects sujets).");
-      }
-
-      if (lotSnap != null && lotSnap.exists && delta > 0) {
-        final lotData = lotSnap.data()!;
-        int lotActive = 0;
-
-        if (lotData.containsKey('totalOnHand')) {
-          lotActive = _asInt(lotData['totalOnHand']).toInt();
-        } else if (lotData.containsKey('activeSubjects')) {
-          lotActive = _asInt(lotData['activeSubjects']).toInt();
-        } else if (lotData.containsKey('currentQty')) {
-          lotActive = _asInt(lotData['currentQty']).toInt();
-        }
-
-        if (lotActive < delta) {
-          throw Exception("Mortalité : stock lot insuffisant ($lotActive).");
-        }
-      }
-
-      final now = FieldValue.serverTimestamp();
-
-      tx.set(
-        mortRef,
-        {
-          'date': dateIso,
-          'buildingId': widget.building.id,
-          'lotId': lotId,
-          'qty': qty,
-          'cause': _mortalityCauseCtrl.text.trim(),
-          'note': _mortalityNoteCtrl.text.trim(),
-          'updatedAt': now,
-          'source': 'mobile_app',
-        },
-        SetOptions(merge: true),
-      );
-
-      if (delta != 0) {
-        tx.set(subjectsStockRef, {'updatedAt': now}, SetOptions(merge: true));
-
-        if (subjSnap.exists && subjData.containsKey('totalOnHand')) {
-          final newTotal = activeSubjects - delta;
-          tx.update(subjectsStockRef, {'totalOnHand': newTotal < 0 ? 0 : newTotal});
-        } else if (subjSnap.exists && subjData.containsKey('activeSubjects')) {
-          final newActive = activeSubjects - delta;
-          tx.update(subjectsStockRef, {'activeSubjects': newActive < 0 ? 0 : newActive});
-        } else {
-          final newValue = activeSubjects - delta;
-          tx.update(subjectsStockRef, {'activeSubjects': newValue < 0 ? 0 : newValue});
-        }
-
-        if (lotSubjectsRef != null && lotSnap != null && lotSnap.exists) {
-          tx.set(lotSubjectsRef, {'updatedAt': now}, SetOptions(merge: true));
-          final lotData = lotSnap.data() ?? <String, dynamic>{};
-
-          int currentLotActive = 0;
-          if (lotData.containsKey('totalOnHand')) {
-            currentLotActive = _asInt(lotData['totalOnHand']).toInt();
-            final newLotActive = currentLotActive - delta;
-            tx.update(lotSubjectsRef, {'totalOnHand': newLotActive < 0 ? 0 : newLotActive});
-          } else if (lotData.containsKey('activeSubjects')) {
-            currentLotActive = _asInt(lotData['activeSubjects']).toInt();
-            final newLotActive = currentLotActive - delta;
-            tx.update(lotSubjectsRef, {'activeSubjects': newLotActive < 0 ? 0 : newLotActive});
-          } else if (lotData.containsKey('currentQty')) {
-            currentLotActive = _asInt(lotData['currentQty']).toInt();
-            final newLotActive = currentLotActive - delta;
-            tx.update(lotSubjectsRef, {'currentQty': newLotActive < 0 ? 0 : newLotActive});
-          }
-
-          int currentMortality = 0;
-          if (lotData.containsKey('totalMortality')) {
-            currentMortality = _asInt(lotData['totalMortality']).toInt();
-            tx.update(lotSubjectsRef, {'totalMortality': currentMortality + delta});
-          } else if (lotData.containsKey('mortalityTotal')) {
-            currentMortality = _asInt(lotData['mortalityTotal']).toInt();
-            tx.update(lotSubjectsRef, {'mortalityTotal': currentMortality + delta});
-          } else {
-            tx.update(lotSubjectsRef, {'totalMortality': delta});
-          }
-
-          final newLotActive = currentLotActive - delta;
-          if (newLotActive <= 0) {
-            final activeRef = farmRef.collection('building_active_lots').doc(widget.building.id);
-            tx.update(activeRef, {
-              'active': false,
-              'deactivatedAt': now,
-              'deactivatedReason': 'EMPTY'
-            });
-            tx.update(lotSubjectsRef, {'active': false});
-          }
-        }
-      }
-    });
-
-    _mortalityQtyCtrl.text = "0";
-    _mortalityCauseCtrl.clear();
-    _mortalityNoteCtrl.clear();
-
-    return "Mortalité OK (+$qty)";
+      // Une absence de saisie ne remet pas une rubrique existante à zéro.
+      // « Aucun traitement » est enregistré seulement s'il n'y a pas déjà de traitement.
+      if(_noVetTreatment) sections['vet']={'none':true,'items':<dynamic>[],'note':''};
+      final payload=<String,dynamic>{'buildingId':widget.building.id,'date':_dateIso(_date),'mode':'entry','sections':sections};
+      final fp=jsonEncode(payload);
+      if(_dailyFingerprint!=fp){_dailyFingerprint=fp;_dailyRequestId=BusinessApi.newRequestId();}
+      await BusinessApi.call('nkSaveDailyReport',{...payload,'requestId':_dailyRequestId});
+      if(!mounted) return;
+      _dailyRequestId=null;_dailyFingerprint=null;
+      _clearEggsInputs();_feedBagsCtrl.text='0';_trayCartonsCtrl.text='0';_trayTraysCtrl.text='0';_waterLitersCtrl.text='0';_waterNoteCtrl.clear();_mortalityQtyCtrl.text='0';_mortalityCauseCtrl.clear();_mortalityNoteCtrl.clear();
+      for(final l in _vetLines){l.qtyCtrl.text='0';}_vetNoteCtrl.clear();
+      _snack('Saisie enregistrée',ok:true);
+      if(_selectedFeedItemId!=null) await _refreshItemStockOnHand(_selectedFeedItemId!,isFeed:true);
+      if(_selectedTrayItemId!=null) await _refreshItemStockOnHand(_selectedTrayItemId!,isFeed:false);
+    } catch(e) { _snack('Erreur : $e',ok:false); }
+    finally {if(mounted)setState(()=>_saving=false);}
   }
 
   // =========================
@@ -1426,7 +616,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
             IconButton(
               icon: const Icon(Icons.info_outline),
               onPressed: () {
-                _snack("Mode rattrapage: les œufs seront AJOUTÉS au stock actuel", ok: true);
+                _snack("Saisie antérieure : utilisez Modifier pour corriger une rubrique existante", ok: true);
               },
             ),
         ],
@@ -1438,7 +628,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
             child: ListTile(
               leading: const Icon(Icons.calendar_month),
               title: Text("Date: $dateIso"),
-              subtitle: Text(isToday ? "Aujourd'hui" : "Mode rattrapage (cumul)"),
+              subtitle: Text(isToday ? "Aujourd'hui" : "Saisie antérieure"),
               onTap: _saving
                   ? null
                   : () async {
@@ -1520,6 +710,8 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
           const SizedBox(height: 18),
 
           _sectionTitle("Aliment"),
+          const Text("Saisissez le total de sacs consommés pour cette journée (virgule ou point, jusqu’à trois décimales)."),
+          const SizedBox(height: 8),
           _feedSectionWidget(),
 
           const SizedBox(height: 18),
@@ -1768,7 +960,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Stock disponible: $_feedStockOnHand ${_feedUnit ?? "sacs"}',
+                          'Stock disponible: ${DecimalQuantity.display(_feedStockOnHand)} ${_feedUnit ?? "sacs"}',
                           style: const TextStyle(fontWeight: FontWeight.w500),
                         ),
                       ),
@@ -1783,9 +975,9 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
                 Expanded(
                   child: TextFormField(
                     controller: _feedBagsCtrl,
-                    keyboardType: TextInputType.number,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
-                      labelText: "Quantité utilisée",
+                      labelText: "Sacs consommés (ex : 1,75)",
                       border: OutlineInputBorder(),
                     ),
                   ),

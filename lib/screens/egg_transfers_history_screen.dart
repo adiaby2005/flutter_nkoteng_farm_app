@@ -177,7 +177,11 @@ class _EggTransfersHistoryScreenState extends State<EggTransfersHistoryScreen> {
                               spacing: 12,
                               runSpacing: 6,
                               children: [
-                                if (sentAt != null) _kv('Envoyé', _fmtDate(sentAt)),
+                                if ((data['date'] ?? '').toString().isNotEmpty)
+                                  _kv('Date effective', data['date'].toString()),
+                                if (sentAt != null) _kv('Saisi le', _fmtDate(sentAt)),
+                                if ((data['regularizationReason'] ?? '').toString().isNotEmpty)
+                                  _kv('Motif', data['regularizationReason'].toString()),
                                 if (receivedAt != null) _kv('Reçu', _fmtDate(receivedAt)),
                                 _kv('ID', _shortId(d.id)),
                               ],

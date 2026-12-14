@@ -31,6 +31,28 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
 
   final TextEditingController _brokenTotalCtrl = TextEditingController(text: '0');
 
+  DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
+  final _regularizationReasonCtrl = TextEditingController();
+
+  String _dateIso(DateTime date) => date.toIso8601String().substring(0, 10);
+  bool get _isRegularization => _dateIso(_selectedDate) != _dateIso(DateTime.now());
+
+  Future<void> _pickTransferDate() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate.isAfter(today) ? today : _selectedDate,
+      firstDate: DateTime(2000),
+      lastDate: today,
+      helpText: 'Date effective de livraison',
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _selectedDate = DateUtils.dateOnly(picked);
+      if (!_isRegularization) _regularizationReasonCtrl.clear();
+    });
+  }
+
   bool _saving = false;
   bool _loadingStock = true;
   bool _syncing = false;
@@ -72,6 +94,7 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
     for (final c in _traysCtrls.values) c.dispose();
     for (final c in _isolatedCtrls.values) c.dispose();
     _brokenTotalCtrl.dispose();
+    _regularizationReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -162,6 +185,10 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
   }
 
   Future<void> _submitTransfer() async {
+    if (_isRegularization && _regularizationReasonCtrl.text.trim().isEmpty) {
+      _showError('Renseignez le motif de régularisation.');
+      return;
+    }
     if (_selectedDepotId == null) {
       _showError("Choisissez un dépôt.");
       return;
@@ -210,6 +237,8 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
         depotName: _selectedDepotName ?? _selectedDepotId!,
         goodOutByGrade: goodOutByGrade,
         brokenOut: brokenOut,
+        dateIso: _dateIso(_selectedDate),
+        regularizationReason: _regularizationReasonCtrl.text.trim(),
       );
 
       if (!mounted) return;
@@ -217,7 +246,12 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
       if (result['success'] == true) {
         // Recharger le stock
         await _loadFarmStock();
-        _clearInputs();
+        if (!mounted) return;
+        setState(() {
+          _clearInputs();
+          _selectedDate = DateUtils.dateOnly(DateTime.now());
+          _regularizationReasonCtrl.clear();
+        });
 
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('✅ Transfert effectué avec succès')),
@@ -358,6 +392,25 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
           ),
           const SizedBox(height: 10),
 
+          OutlinedButton.icon(
+            onPressed: _saving ? null : _pickTransferDate,
+            icon: const Icon(Icons.calendar_today),
+            label: Text('Date effective : ${_dateIso(_selectedDate)}'),
+          ),
+          if (_isRegularization) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _regularizationReasonCtrl,
+              enabled: !_saving,
+              maxLength: 250,
+              decoration: const InputDecoration(
+                labelText: 'Motif de régularisation *',
+                border: OutlineInputBorder(),
+                helperText: 'Le stock est débité à la validation actuelle.',
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: _depotsCol.orderBy('name').snapshots(),
             builder: (context, snap) {

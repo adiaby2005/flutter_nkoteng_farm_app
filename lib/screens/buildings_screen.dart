@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/building.dart';
 import '../services/building_service.dart';
+import 'close_subject_lot_screen.dart';
 
 import 'building_detail_screen.dart';
 import 'building_form_screen.dart';
@@ -150,6 +151,12 @@ class BuildingsScreen extends StatelessWidget {
                       Navigator.pop(context);
                       _openActiveLotEdit(context, b);
                     },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.lock_outline),
+                    title: const Text('Clôturer le lot actif'),
+                    subtitle: const Text('Uniquement lorsque le stock de sujets est nul'),
+                    onTap: () { Navigator.pop(context); Navigator.push(context,MaterialPageRoute(builder:(_)=>CloseSubjectLotScreen(building:b))); },
                   ),
                   ListTile(
                     leading: const Icon(Icons.exit_to_app),
