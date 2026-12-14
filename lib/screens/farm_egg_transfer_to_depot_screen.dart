@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class FarmEggTransferToDepotScreen extends StatefulWidget {
   final String farmId;
@@ -519,7 +519,7 @@ class _FarmEggTransferToDepotScreenState extends State<FarmEggTransferToDepotScr
                 }
 
                 return DropdownButtonFormField<String>(
-                  value: _selectedDepotId,
+                  initialValue: _selectedDepotId,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: "Dépôt destinataire",

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Réception dépôt
 /// - Lit les transferts depuis farms/{farmId}/egg_movements
@@ -420,7 +420,7 @@ class _DepotReceiptScreenState extends State<DepotReceiptScreen> {
                           const Text('Transfert à réceptionner', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 10),
                           DropdownButtonFormField<String>(
-                            value: _selectedTransferId,
+                            initialValue: _selectedTransferId,
                             isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'Sélectionner un transfert',

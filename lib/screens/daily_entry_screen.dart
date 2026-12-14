@@ -3,7 +3,7 @@ import '../services/business_api.dart';
 import '../services/quantity_decimal.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:developer' as developer;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/building.dart';
 import '../services/active_lot_service.dart';
@@ -603,27 +603,24 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
               padding: const EdgeInsets.all(12),
               child: Column(
                 children: [
-                  Row(
-                    children: [
-                      const Text("Saisie manuelle"),
-                      Radio<String>(
-                        value: 'MANUAL',
-                        groupValue: _waterMode,
-                        onChanged: _saving ? null : (v) => setState(() => _waterMode = v!),
-                      ),
-                      const SizedBox(width: 16),
-                      const Text("Estimation auto"),
-                      Radio<String>(
-                        value: 'ESTIMATE',
-                        groupValue: _waterMode,
-                        onChanged: _saving
-                            ? null
-                            : (v) async {
-                          setState(() => _waterMode = v!);
-                          await _applyWaterEstimateIfNeeded();
-                        },
-                      ),
-                    ],
+                  RadioGroup<String>(
+                    groupValue: _waterMode,
+                    onChanged: (value) async {
+                      if (_saving || value == null) return;
+                      setState(() => _waterMode = value);
+                      if (value == 'ESTIMATE') {
+                        await _applyWaterEstimateIfNeeded();
+                      }
+                    },
+                    child: Row(
+                      children: [
+                        const Text("Saisie manuelle"),
+                        Radio<String>(value: 'MANUAL', enabled: !_saving),
+                        const SizedBox(width: 16),
+                        const Text("Estimation auto"),
+                        Radio<String>(value: 'ESTIMATE', enabled: !_saving),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
@@ -764,7 +761,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  value: line.itemId,
+                  initialValue: line.itemId,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: "Produit",
@@ -862,7 +859,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             DropdownButtonFormField<String>(
-              value: (_selectedFeedItemId != null && _selectedFeedItemId!.isNotEmpty) ? _selectedFeedItemId : null,
+              initialValue: (_selectedFeedItemId != null && _selectedFeedItemId!.isNotEmpty) ? _selectedFeedItemId : null,
               items: _feedItems
                   .map((e) => DropdownMenuItem<String>(
                 value: e.id,
@@ -945,7 +942,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             DropdownButtonFormField<String>(
-              value: (_selectedTrayItemId != null && _selectedTrayItemId!.isNotEmpty) ? _selectedTrayItemId : null,
+              initialValue: (_selectedTrayItemId != null && _selectedTrayItemId!.isNotEmpty) ? _selectedTrayItemId : null,
               items: _trayItems
                   .map((e) => DropdownMenuItem<String>(
                 value: e.id,

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/business_api.dart';
 import '../services/quantity_decimal.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/building.dart';
 
@@ -432,7 +432,7 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                     final items = snap.data!.docs;
 
                     return DropdownButtonFormField<String>(
-                      value: line.itemId,
+                      initialValue: line.itemId,
                       hint: const Text('Sélectionner un produit'),
                       isExpanded: true,
                       items: [
@@ -609,41 +609,32 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                 // EAU
                 Text("Eau", style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Text("Manuel"),
-                          Radio<String>(
-                            value: 'MANUAL',
-                            groupValue: _waterMode,
-                            onChanged: _saving ? null : (value) {
-                              setState(() {
-                                _waterMode = value!;
-                              });
-                            },
-                          ),
-                        ],
+                RadioGroup<String>(
+                  groupValue: _waterMode,
+                  onChanged: (value) {
+                    if (_saving || value == null) return;
+                    setState(() => _waterMode = value);
+                  },
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Text("Manuel"),
+                            Radio<String>(value: 'MANUAL', enabled: !_saving),
+                          ],
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Text("Estimé"),
-                          Radio<String>(
-                            value: 'ESTIMATE',
-                            groupValue: _waterMode,
-                            onChanged: _saving ? null : (value) {
-                              setState(() {
-                                _waterMode = value!;
-                              });
-                            },
-                          ),
-                        ],
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Text("Estimé"),
+                            Radio<String>(value: 'ESTIMATE', enabled: !_saving),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -694,7 +685,7 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                     }).toList();
 
                     return DropdownButtonFormField<String>(
-                      value: _selectedFeedItemId,
+                      initialValue: _selectedFeedItemId,
                       hint: const Text('Sélectionner un aliment'),
                       isExpanded: true,
                       items: [
@@ -764,7 +755,7 @@ class _DailyEntryEditScreenState extends State<DailyEntryEditScreen> {
                     }).toList();
 
                     return DropdownButtonFormField<String>(
-                      value: _selectedTrayItemId,
+                      initialValue: _selectedTrayItemId,
                       hint: const Text('Type d\'alvéole'),
                       isExpanded: true,
                       items: [

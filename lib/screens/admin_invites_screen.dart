@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AdminInvitesScreen extends StatefulWidget {
   const AdminInvitesScreen({super.key});
@@ -309,7 +309,7 @@ class _InviteFormState extends State<_InviteForm> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: _role,
+              initialValue: _role,
               decoration: const InputDecoration(
                 labelText: "Rôle",
                 border: OutlineInputBorder(),

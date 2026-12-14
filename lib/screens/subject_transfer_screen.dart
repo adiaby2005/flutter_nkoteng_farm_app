@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/subject_lot_service.dart';
 import 'subject_out_strict_screen.dart'; // ✅ IMPORT AJOUTÉ
 import 'subject_transfer_strict_screen.dart';

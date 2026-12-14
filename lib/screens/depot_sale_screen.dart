@@ -1,6 +1,6 @@
 // depot_sale_screen.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class DepotSaleScreen extends StatefulWidget {
   final String farmId;
@@ -499,7 +499,7 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                     }
 
                                     return DropdownButtonFormField<String>(
-                                      value: _selectedCustomerId,
+                                      initialValue: _selectedCustomerId,
                                       items: items,
                                       isExpanded: true,
                                       decoration: const InputDecoration(

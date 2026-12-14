@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class DepotStockAdjustmentScreen extends StatefulWidget {
   final String farmId;
@@ -443,7 +443,7 @@ class _DepotStockAdjustmentScreenState extends State<DepotStockAdjustmentScreen>
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _recalFrom,
+                    initialValue: _recalFrom,
                     decoration: const InputDecoration(
                       labelText: "Depuis",
                       border: OutlineInputBorder(),
@@ -460,7 +460,7 @@ class _DepotStockAdjustmentScreenState extends State<DepotStockAdjustmentScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _recalTo,
+                    initialValue: _recalTo,
                     decoration: const InputDecoration(
                       labelText: "Vers",
                       border: OutlineInputBorder(),
@@ -495,7 +495,7 @@ class _DepotStockAdjustmentScreenState extends State<DepotStockAdjustmentScreen>
             const SizedBox(height: 10),
 
             DropdownButtonFormField<String>(
-              value: _brokenFromGrade,
+              initialValue: _brokenFromGrade,
               decoration: const InputDecoration(
                 labelText: "Calibre impacté",
                 border: OutlineInputBorder(),

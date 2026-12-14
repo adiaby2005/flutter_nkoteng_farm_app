@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/subject_lot_service.dart';
 import '../services/business_api.dart';
 
@@ -108,7 +108,7 @@ class _SubjectOutStrictScreenState extends State<SubjectOutStrictScreen> {
                   const Text('Type de sortie', style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: _kind,
+                    initialValue: _kind,
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
                     ),

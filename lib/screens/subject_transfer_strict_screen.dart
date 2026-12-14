@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/subject_lot_service.dart';
 import '../services/business_api.dart';
 
@@ -96,7 +96,7 @@ class _SubjectTransferStrictScreenState extends State<SubjectTransferStrictScree
                   .toList();
 
               return DropdownButtonFormField<String>(
-                value: _toBuildingId,
+                initialValue: _toBuildingId,
                 decoration: const InputDecoration(
                   labelText: "Bâtiment destination",
                   border: OutlineInputBorder(),

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Historique des transferts Ferme -> Dépôt (stock œufs).
 /// Source: farms/{farmId}/egg_movements (type=TRANSFER_FARM_TO_DEPOT)

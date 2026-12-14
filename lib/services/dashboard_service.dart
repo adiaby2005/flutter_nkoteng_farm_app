@@ -245,7 +245,9 @@ class DashboardService {
         totalDue += due;
         if (status == 'UNPAID') {
           unpaidCount++;
-        } else if (status == 'PARTIAL') partialCount++;
+        } else if (status == 'PARTIAL') {
+          partialCount++;
+        }
       }
 
       return {

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../utils/units.dart';
 
@@ -174,7 +174,7 @@ class _DepotAdjustmentScreenState extends State<DepotAdjustmentScreen> {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
-                    value: _reason,
+                    initialValue: _reason,
                     decoration: const InputDecoration(
                       labelText: 'Motif',
                       border: OutlineInputBorder(),

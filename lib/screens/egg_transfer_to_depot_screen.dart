@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/building.dart';
 
@@ -650,7 +650,7 @@ class _EggTransferToDepotScreenState extends State<EggTransferToDepotScreen> {
                 }
 
                 return DropdownButtonFormField<String>(
-                  value: _selectedDepotId,
+                  initialValue: _selectedDepotId,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: "Dépôt destinataire",

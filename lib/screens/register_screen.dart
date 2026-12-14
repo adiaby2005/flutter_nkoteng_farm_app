@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // L'inscription autonome est suspendue (NK02A).
 class RegisterScreen extends StatelessWidget {

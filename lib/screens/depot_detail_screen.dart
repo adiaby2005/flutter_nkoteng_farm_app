@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'depot_form_screen.dart';
 import 'depot_receipt_screen.dart';
@@ -697,7 +697,7 @@ class _DepotBrokenTraysSaleScreenState extends State<DepotBrokenTraysSaleScreen>
                               }
 
                               return DropdownButtonFormField<String>(
-                                value: _selectedCustomerId,
+                                initialValue: _selectedCustomerId,
                                 items: items,
                                 decoration: const InputDecoration(
                                   labelText: 'Client enregistré',

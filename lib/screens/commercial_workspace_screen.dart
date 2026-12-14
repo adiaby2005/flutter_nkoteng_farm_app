@@ -1,5 +1,5 @@
 // NK09B/NK10A : écran candidat, non raccordé à HomeScreen avant la bascule.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/business_api.dart';
 
 const _grades = ['SMALL', 'MEDIUM', 'LARGE', 'XL', 'BROKEN'];
@@ -123,9 +123,13 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
       if(!mounted||selected==null)return;
       if(kind=='customers') {
         await _customer(selected);
-      } else if(kind=='deliveries'&&selected['logisticStatus']=='PENDING_RECEIPT')await _receive(selected);
-      else if(kind=='deliveries'&&_admin&&(selected['balanceDue']??0)>0)await _settle(selected,true);
-      else if(kind=='sales'&&(selected['balanceDue']??0)>0)await _settle(selected,false);
+      } else if(kind=='deliveries'&&selected['logisticStatus']=='PENDING_RECEIPT') {
+        await _receive(selected);
+      } else if(kind=='deliveries'&&_admin&&(selected['balanceDue']??0)>0) {
+        await _settle(selected,true);
+      } else if(kind=='sales'&&(selected['balanceDue']??0)>0) {
+        await _settle(selected,false);
+      }
     }catch(e){_message(e.toString());}
   }
   Widget _action(String title,IconData icon,VoidCallback action)=>Card(child:ListTile(leading:Icon(icon),title:Text(title),onTap:action));

@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class InputsStockScreen extends StatefulWidget {
   final String farmId;
@@ -83,7 +83,7 @@ class _InputsStockScreenState extends State<InputsStockScreen> {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
-                  value: cat,
+                  initialValue: cat,
                   decoration: const InputDecoration(labelText: 'Catégorie', border: OutlineInputBorder()),
                   items: _cats.where((c) => c != 'TOUT').map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
                   onChanged: (v) => cat = v ?? cat,
@@ -170,7 +170,7 @@ class _InputsStockScreenState extends State<InputsStockScreen> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<bool>(
-                      value: isIn,
+                      initialValue: isIn,
                       decoration: const InputDecoration(border: OutlineInputBorder(), labelText: 'Type'),
                       items: const [
                         DropdownMenuItem(value: true, child: Text('Entrée (+)')),
@@ -309,7 +309,7 @@ class _InputsStockScreenState extends State<InputsStockScreen> {
                             ),
                             const SizedBox(height: 10),
                             DropdownButtonFormField<String>(
-                              value: _cat,
+                              initialValue: _cat,
                               decoration: const InputDecoration(labelText: 'Catégorie', border: OutlineInputBorder()),
                               items: _cats.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
                               onChanged: (v) => setState(() => _cat = v ?? 'TOUT'),

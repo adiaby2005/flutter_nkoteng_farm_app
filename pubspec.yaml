@@ -38,7 +38,8 @@ dependencies:
   firebase_auth: ^6.1.4
   cloud_firestore: ^6.1.2
   cloud_functions: ^6.0.0
-  fl_chart: ^0.68.0  # Pour les graphiques
+  fl_chart: 1.3.2  # Pour les graphiques
+  material_ui: ^1.13.0
 
 dev_dependencies:
   flutter_test:
