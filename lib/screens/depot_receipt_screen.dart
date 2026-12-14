@@ -467,7 +467,7 @@ class _DepotReceiptScreenState extends State<DepotReceiptScreen> {
                               runSpacing: 6,
                               children: [
                                 _kv('ID', selectedDoc.id),
-                                _kv('Date', '$dateLabel'),
+                                _kv('Date', dateLabel),
                                 _kv('Statut', '${selectedData['status'] ?? ''}'),
                               ],
                             ),

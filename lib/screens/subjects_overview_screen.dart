@@ -191,7 +191,7 @@ class SubjectsOverviewScreen extends StatelessWidget {
             if (!hasActive)
               const Text("Lot actif : aucun", style: TextStyle(color: Colors.grey))
             else
-              _activeLotLine(activeLot!),
+              _activeLotLine(activeLot),
           ],
         ),
       ),

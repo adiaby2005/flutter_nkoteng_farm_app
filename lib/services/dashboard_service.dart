@@ -242,8 +242,9 @@ class DashboardService {
         final due = (data['amountDue'] ?? 0).toDouble();
 
         totalDue += due;
-        if (status == 'UNPAID') unpaidCount++;
-        else if (status == 'PARTIAL') partialCount++;
+        if (status == 'UNPAID') {
+          unpaidCount++;
+        } else if (status == 'PARTIAL') partialCount++;
       }
 
       return {

@@ -45,8 +45,12 @@ class _FarmEggTransferToDepotScreenState extends State<FarmEggTransferToDepotScr
 
   @override
   void dispose() {
-    for (final c in _goodAlv.values) c.dispose();
-    for (final c in _goodIso.values) c.dispose();
+    for (final c in _goodAlv.values) {
+      c.dispose();
+    }
+    for (final c in _goodIso.values) {
+      c.dispose();
+    }
     _brokenAlvCtrl.dispose();
     _brokenIsoCtrl.dispose();
     _noteCtrl.dispose();
@@ -150,7 +154,7 @@ class _FarmEggTransferToDepotScreenState extends State<FarmEggTransferToDepotScr
       }
     }
     if (brokenTotal > _farmBrokenStockTotal) {
-      throw Exception("Stock ferme (casses) insuffisant. Stock=${_farmBrokenStockTotal}, sortie=$brokenTotal.");
+      throw Exception("Stock ferme (casses) insuffisant. Stock=$_farmBrokenStockTotal, sortie=$brokenTotal.");
     }
   }
 
@@ -389,8 +393,12 @@ class _FarmEggTransferToDepotScreenState extends State<FarmEggTransferToDepotScr
       });
 
       // reset
-      for (final c in _goodAlv.values) c.text = "0";
-      for (final c in _goodIso.values) c.text = "0";
+      for (final c in _goodAlv.values) {
+        c.text = "0";
+      }
+      for (final c in _goodIso.values) {
+        c.text = "0";
+      }
       _brokenAlvCtrl.text = "0";
       _brokenIsoCtrl.text = "0";
       _noteCtrl.clear();

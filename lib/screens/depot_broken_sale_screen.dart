@@ -30,7 +30,7 @@ class _DepotBrokenSaleScreenState extends State<DepotBrokenSaleScreen> {
   bool _withPayment = false;
   bool _saving = false;
 
-  DateTime _date = DateTime.now();
+  final DateTime _date = DateTime.now();
 
   String _iso(DateTime d) =>
       "${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}";

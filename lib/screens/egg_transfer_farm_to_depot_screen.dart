@@ -90,9 +90,15 @@ class _EggTransferFarmToDepotScreenState extends State<EggTransferFarmToDepotScr
 
   @override
   void dispose() {
-    for (final c in _cartonsCtrls.values) c.dispose();
-    for (final c in _traysCtrls.values) c.dispose();
-    for (final c in _isolatedCtrls.values) c.dispose();
+    for (final c in _cartonsCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _traysCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _isolatedCtrls.values) {
+      c.dispose();
+    }
     _brokenTotalCtrl.dispose();
     _regularizationReasonCtrl.dispose();
     super.dispose();

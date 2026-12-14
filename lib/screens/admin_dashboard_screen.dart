@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/dashboard_service.dart';
 import 'package:fl_chart/fl_chart.dart'; // Ajoutez cette dépendance dans pubspec.yaml
@@ -566,7 +565,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ],
                 ),
               );
-            }).toList(),
+            }),
           ],
         ),
       ),

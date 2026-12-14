@@ -286,7 +286,7 @@ class _ItemsStockScreenState extends State<ItemsStockScreen> {
                                                 const SizedBox(width: 4),
                                                 Expanded(
                                                   child: Text(
-                                                    'Prix moyen: ${priceSnap.data!.toStringAsFixed(0)} FCFA/${unit}',
+                                                    'Prix moyen: ${priceSnap.data!.toStringAsFixed(0)} FCFA/$unit',
                                                     style: TextStyle(
                                                       color: Colors.green.shade700,
                                                       fontWeight: FontWeight.w500,

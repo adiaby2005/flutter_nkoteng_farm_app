@@ -74,7 +74,9 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
         },child:const Text('Valider'))],
       ))));
       if(saved==true&&mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Opération confirmée.')));await _refresh();}
-    }finally{for(final c in controllers.values)c.dispose();}
+    }finally{for(final c in controllers.values) {
+      c.dispose();
+    }}
   }
   Future<void> _tariff(bool wholesale)async{
     final current=wholesale?_wholesaleTariff??{}:_map(_state?['tariff']);
@@ -119,8 +121,9 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
     try{final rows=<Map<String,dynamic>>[];String? cursor;do{final page=await BusinessApi.call('nkCommercialList',{'depotId':_depotId,'kind':kind,'limit':100,'after':cursor});rows.addAll(_rows(page['rows']));cursor=page['next'] as String?;}while(cursor!=null);if(!mounted)return;
       final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:SizedBox(width:480,child:rows.isEmpty?const Text('Aucune opération'):ListView(shrinkWrap:true,children:[for(final r in rows)ListTile(title:Text((r['name']??r['customerName']??r['type']??r['id']).toString()),subtitle:Text('${r['date']??''} ${r['logisticStatus']??''}\n${r['invoiceAmount']!=null||r['total']!=null?'Total : ${_money(r['invoiceAmount']??r['total'])} · Reste : ${_money(r['balanceDue'])}':r['amount']!=null?_money(r['amount']):r['phone']??''}'),onTap:()=>Navigator.pop(ctx,r))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fermer'))]));
       if(!mounted||selected==null)return;
-      if(kind=='customers')await _customer(selected);
-      else if(kind=='deliveries'&&selected['logisticStatus']=='PENDING_RECEIPT')await _receive(selected);
+      if(kind=='customers') {
+        await _customer(selected);
+      } else if(kind=='deliveries'&&selected['logisticStatus']=='PENDING_RECEIPT')await _receive(selected);
       else if(kind=='deliveries'&&_admin&&(selected['balanceDue']??0)>0)await _settle(selected,true);
       else if(kind=='sales'&&(selected['balanceDue']??0)>0)await _settle(selected,false);
     }catch(e){_message(e.toString());}

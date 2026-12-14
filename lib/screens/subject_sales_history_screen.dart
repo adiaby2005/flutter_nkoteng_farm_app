@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import '../services/subject_lot_service.dart';
 
 class SubjectSalesHistoryScreen extends StatefulWidget {
   final String farmId;

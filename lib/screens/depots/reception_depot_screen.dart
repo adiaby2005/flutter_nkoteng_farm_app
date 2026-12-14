@@ -191,7 +191,7 @@ class _ReceptionDepotScreenState extends State<ReceptionDepotScreen> {
                 final rem = _toInt(_alveolesRemaCtrls[caliber]!.text);
                 final alveoles = cartons * Units.alveolesPerCarton + rem;
                 return Text(
-                  'Total: ${Units.formatCartonsAlveoles(alveoles)} (${alveoles} alvéoles)',
+                  'Total: ${Units.formatCartonsAlveoles(alveoles)} ($alveoles alvéoles)',
                   style: TextStyle(color: Colors.grey.shade700),
                 );
               },

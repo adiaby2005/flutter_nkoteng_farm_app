@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:convert';
 import '../services/business_api.dart';
 import '../services/quantity_decimal.dart';
@@ -587,7 +586,7 @@ class _DailyEntryScreenState extends State<DailyEntryScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('Ponte journalière:', style: TextStyle(fontWeight: FontWeight.w600)),
-                    Text('${percentage.toStringAsFixed(1)}% (${totalProduction}/${activeSubjects})',
+                    Text('${percentage.toStringAsFixed(1)}% ($totalProduction/$activeSubjects)',
                         style: TextStyle(
                           color: percentage > 90 ? Colors.green :
                           percentage > 70 ? Colors.orange : Colors.red,

@@ -64,7 +64,7 @@ class ExpenseService {
       'source': source,
     });
 
-    print('✅ Dépense enregistrée: ${amount} FCFA - $category');
+    print('✅ Dépense enregistrée: $amount FCFA - $category');
   }
 
   /// Récupère toutes les dépenses

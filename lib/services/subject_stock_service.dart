@@ -123,7 +123,7 @@ class SubjectStockService {
 
       // B) re-check active lot inside tx
       final activeNowSnap = await tx.get(activeRef);
-      final activeNowData = activeNowSnap.data() as Map<String, dynamic>?;
+      final activeNowData = activeNowSnap.data();
       final activeNowLotId = (activeNowData?['lotId'] ?? '').toString().trim();
       final activeNow = activeNowData?['active'] == true;
 
@@ -170,7 +170,7 @@ class SubjectStockService {
 
       // D) update lot_locations qtyOnHand
       final locSnap = await tx.get(locRef);
-      final locData = locSnap.data() as Map<String, dynamic>?;
+      final locData = locSnap.data();
       final currentOnHand = (locData?['qtyOnHand'] is num) ? (locData!['qtyOnHand'] as num).toInt() : 0;
 
       tx.set(locRef, {
@@ -258,7 +258,7 @@ class SubjectStockService {
       if (lockSnap.exists) return;
 
       final toActiveSnap = await tx.get(toActiveRef);
-      final toActiveData = toActiveSnap.data() as Map<String, dynamic>?;
+      final toActiveData = toActiveSnap.data();
       final toHasActive = (toActiveData?['active'] == true) && ((toActiveData?['lotId'] ?? '').toString().trim().isNotEmpty);
       if (toHasActive) {
         throw Exception("Le bâtiment destination a déjà un lot actif. Transfert refusé (1 lot actif par bâtiment).");
@@ -266,7 +266,7 @@ class SubjectStockService {
 
       // from stock
       final fromLocSnap = await tx.get(fromLocRef);
-      final fromLocData = fromLocSnap.data() as Map<String, dynamic>?;
+      final fromLocData = fromLocSnap.data();
       final fromOnHand = (fromLocData?['qtyOnHand'] is num) ? (fromLocData!['qtyOnHand'] as num).toInt() : 0;
       if (fromOnHand < qty) throw Exception("Stock sujets insuffisant: $fromOnHand dispo.");
 
@@ -278,7 +278,7 @@ class SubjectStockService {
 
       // increment to
       final toLocSnap = await tx.get(toLocRef);
-      final toLocData = toLocSnap.data() as Map<String, dynamic>?;
+      final toLocData = toLocSnap.data();
       final toOnHand = (toLocData?['qtyOnHand'] is num) ? (toLocData!['qtyOnHand'] as num).toInt() : 0;
 
       tx.set(toLocRef, {

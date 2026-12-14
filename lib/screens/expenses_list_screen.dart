@@ -204,7 +204,7 @@ class _ExpensesListScreenState extends State<ExpensesListScreen> {
                               ],
                             ),
                           );
-                        }).toList(),
+                        }),
                       ],
                     ],
                   ),

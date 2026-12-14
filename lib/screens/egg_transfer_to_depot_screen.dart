@@ -60,8 +60,12 @@ class _EggTransferToDepotScreenState extends State<EggTransferToDepotScreen> {
 
   @override
   void dispose() {
-    for (final c in _goodAlveolesCtrls.values) c.dispose();
-    for (final c in _goodIsolatedCtrls.values) c.dispose();
+    for (final c in _goodAlveolesCtrls.values) {
+      c.dispose();
+    }
+    for (final c in _goodIsolatedCtrls.values) {
+      c.dispose();
+    }
     _brokenAlveolesCtrl.dispose();
     _brokenIsolatedCtrl.dispose();
     _noteCtrl.dispose();
@@ -214,7 +218,7 @@ class _EggTransferToDepotScreenState extends State<EggTransferToDepotScreen> {
       }
     }
     if (brokenTotal > _buildingBrokenStockTotal) {
-      throw Exception("Stock casses insuffisant. Stock=${_buildingBrokenStockTotal}, sortie=$brokenTotal.");
+      throw Exception("Stock casses insuffisant. Stock=$_buildingBrokenStockTotal, sortie=$brokenTotal.");
     }
   }
 
@@ -492,8 +496,12 @@ class _EggTransferToDepotScreenState extends State<EggTransferToDepotScreen> {
       });
 
       // reset UI (sans reset dépôt)
-      for (final c in _goodAlveolesCtrls.values) c.text = "0";
-      for (final c in _goodIsolatedCtrls.values) c.text = "0";
+      for (final c in _goodAlveolesCtrls.values) {
+        c.text = "0";
+      }
+      for (final c in _goodIsolatedCtrls.values) {
+        c.text = "0";
+      }
       _brokenAlveolesCtrl.text = "0";
       _brokenIsolatedCtrl.text = "0";
       _noteCtrl.clear();

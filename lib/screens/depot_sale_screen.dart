@@ -189,7 +189,7 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
     final hasDropdownCustomer = (_selectedCustomerId != null && _selectedCustomerId!.isNotEmpty);
     final hasManualCustomer = manualName.isNotEmpty;
 
-    print('🟡 [VENTE] Client dropdown: $hasDropdownCustomer (${_selectedCustomerId})');
+    print('🟡 [VENTE] Client dropdown: $hasDropdownCustomer ($_selectedCustomerId)');
     print('🟡 [VENTE] Client manuel: $hasManualCustomer ($manualName)');
 
     if (!hasDropdownCustomer && !hasManualCustomer) {
@@ -287,7 +287,7 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
             final cti = _ctiFromEggs(availEggs);
             throw Exception(
               "Stock insuffisant ($g) : dispo ${cti['cartons']} c / ${cti['trays']} a / ${cti['isolated']} i "
-                  "(${availEggs} œufs) — demandé ${needEggs} œufs (${needEggs ~/ _eggsPerCarton} cartons).",
+                  "($availEggs œufs) — demandé $needEggs œufs (${needEggs ~/ _eggsPerCarton} cartons).",
             );
           }
 
@@ -316,7 +316,7 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
             'id': _selectedCustomerId,
             'name': _selectedCustomerName,
           };
-          print('🟡 [VENTE] Client enregistré: ${_selectedCustomerName}');
+          print('🟡 [VENTE] Client enregistré: $_selectedCustomerName');
         } else {
           customer = {
             'kind': 'MANUAL',
@@ -562,14 +562,14 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                           value: d.id,
                                           child: Text(displayText, overflow: TextOverflow.ellipsis),
                                         );
-                                      }).toList(),
+                                      }),
                                     ];
 
                                     // Vérifier si la sélection actuelle est toujours valide
                                     if (_selectedCustomerId != null) {
                                       final stillExists = docs.any((d) => d.id == _selectedCustomerId);
                                       if (!stillExists) {
-                                        print('⚠️ [CLIENTS] Client sélectionné ${_selectedCustomerId} n\'existe plus');
+                                        print('⚠️ [CLIENTS] Client sélectionné $_selectedCustomerId n\'existe plus');
                                         _selectedCustomerId = null;
                                         _selectedCustomerName = "";
                                       }
@@ -594,7 +594,7 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                                             final selectedDoc = docs.firstWhere((d) => d.id == value);
                                             final data = selectedDoc.data();
                                             _selectedCustomerName = (data['name'] ?? '').toString();
-                                            print('✅ [CLIENTS] Client sélectionné: ${_selectedCustomerName}');
+                                            print('✅ [CLIENTS] Client sélectionné: $_selectedCustomerName');
                                           }
                                         });
                                       },
@@ -785,7 +785,7 @@ class _DepotSaleScreenState extends State<DepotSaleScreen> {
                   style: const TextStyle(color: Colors.grey),
                 ),
                 Text(
-                  "(${availEggs} œufs)",
+                  "($availEggs œufs)",
                   style: const TextStyle(color: Colors.grey),
                 ),
               ],

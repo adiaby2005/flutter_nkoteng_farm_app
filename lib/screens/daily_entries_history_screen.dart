@@ -384,9 +384,9 @@ class _DailyEntriesHistoryScreenState extends State<DailyEntriesHistoryScreen> {
         final mortality = (mortTotal > 0 || mortSnap.docs.isNotEmpty)
             ? {
           'qty': mortTotal,
-          'cause': (mortCause != null && mortCause!.trim().isEmpty) ? null : mortCause,
-          'note': (mortNote != null && mortNote!.trim().isEmpty) ? null : mortNote,
-          'lotId': (mortLotId != null && mortLotId!.trim().isEmpty) ? null : mortLotId,
+          'cause': (mortCause != null && mortCause.trim().isEmpty) ? null : mortCause,
+          'note': (mortNote != null && mortNote.trim().isEmpty) ? null : mortNote,
+          'lotId': (mortLotId != null && mortLotId.trim().isEmpty) ? null : mortLotId,
           'savedAt': FieldValue.serverTimestamp(),
         }
             : {};
