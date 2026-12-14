@@ -328,3 +328,13 @@ exports.nkCompletePasswordChange = functions.https.onCall((d,c)=>require('./pass
 
 // NK02B.3 — réinitialisation administrative sécurisée.
 exports.nkResetUserPassword = functions.https.onCall((d,c)=>require('./password_reset')({db,auth:()=>admin.auth(),HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));
+
+// NK03B / NK04 / NK05A — premières opérations métier côté serveur.
+const buildingHandlers=()=>require('./building_subjects')({db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
+exports.nkSaveBuilding=functions.https.onCall((d,c)=>buildingHandlers().saveBuilding(d,c));
+exports.nkEnterSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().entry(d,c));
+exports.nkOutSubjects=functions.https.onCall((d,c)=>buildingHandlers().out(d,c));
+exports.nkTransferSubjects=functions.https.onCall((d,c)=>buildingHandlers().transfer(d,c));
+exports.nkAssignBusinessScopes=functions.https.onCall((d,c)=>buildingHandlers().assignScopes(d,c));
+
+exports.nkEditActiveSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().editLot(d,c));

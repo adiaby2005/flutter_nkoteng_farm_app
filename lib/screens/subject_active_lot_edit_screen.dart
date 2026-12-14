@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/subject_lot_service.dart';
+import '../services/business_api.dart';
 
 class SubjectActiveLotEditScreen extends StatefulWidget {
   final String buildingId;
@@ -25,6 +26,10 @@ class _SubjectActiveLotEditScreenState extends State<SubjectActiveLotEditScreen>
   bool _loading = true;
   bool _saving = false;
   String? _err;
+  late final _requestId = BusinessApi.newRequestId();
+  String _lotId = '';
+  int _expectedQty = 0;
+  Map<String, dynamic> _expectedMeta = {};
 
   int _i(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
 
@@ -75,12 +80,21 @@ class _SubjectActiveLotEditScreenState extends State<SubjectActiveLotEditScreen>
       _daysCtrl.text = ((data['startAgeDays'] is num) ? (data['startAgeDays'] as num).toInt() : 0).toString();
 
       final ts = data['startedAt'];
+      _lotId = (data['lotId'] ?? '').toString();
+      _expectedMeta = {'strain': _strainCtrl.text, 'startAgeWeeks': _i(_weeksCtrl), 'startAgeDays': _i(_daysCtrl), 'startedAtMs': ts is Timestamp ? ts.millisecondsSinceEpoch : null};
+      final stock = await farmRef.collection('stocks_subjects').doc('BUILDING_${widget.buildingId}').get(const GetOptions(source: Source.server));
+      final stockData = stock.data() ?? {};
+      final n = stockData['totalOnHand'] ?? stockData['activeSubjects'] ?? stockData['currentQty'];
+      if (n is! int || n < 0 || _lotId.isEmpty) throw Exception('Stock ou lot historique incohérent.');
+      _expectedQty = n;
+      if (!mounted) return;
       if (ts is Timestamp) {
         _startedAt = ts.toDate();
       }
 
       setState(() => _loading = false);
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _err = e.toString();
         _loading = false;
@@ -118,18 +132,18 @@ class _SubjectActiveLotEditScreenState extends State<SubjectActiveLotEditScreen>
       final strain = _strainCtrl.text.trim();
       if (strain.isEmpty) throw Exception("La souche est obligatoire");
 
-      final weeks = _i(_weeksCtrl);
-      final days = _i(_daysCtrl);
+      final weeks = int.tryParse(_weeksCtrl.text.trim()) ?? -1;
+      final days = int.tryParse(_daysCtrl.text.trim()) ?? -1;
       if (weeks < 0) throw Exception("Les semaines ne peuvent être négatives");
       if (days < 0 || days > 6) throw Exception("Les jours doivent être entre 0 et 6");
 
-      await SubjectLotService.updateActiveLotMeta(
-        buildingId: widget.buildingId,
-        strain: strain,
-        startAgeWeeks: weeks,
-        startAgeDays: days,
-        startedAtOverride: _startedAt,
-      );
+      await BusinessApi.call('nkEditActiveSubjectLot', {
+        'buildingId': widget.buildingId, 'lotId': _lotId,
+        'strain': strain, 'startAgeWeeks': weeks, 'startAgeDays': days,
+        'totalOnHand': _expectedQty, 'expectedQty': _expectedQty,
+        'expectedMeta': _expectedMeta, 'reason': '',
+        'startedAtMs': _startedAt?.millisecondsSinceEpoch, 'requestId': _requestId,
+      });
 
       _snack("✅ Lot actif mis à jour", true);
       if (mounted) Navigator.pop(context, true);

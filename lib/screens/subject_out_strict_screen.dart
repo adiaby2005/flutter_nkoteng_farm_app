@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/subject_lot_service.dart';
+import '../services/business_api.dart';
 
 class SubjectOutStrictScreen extends StatefulWidget {
   final String buildingId;
@@ -25,6 +26,7 @@ class _SubjectOutStrictScreenState extends State<SubjectOutStrictScreen> {
   final _noteCtrl = TextEditingController();
 
   bool _saving = false;
+  late final String _requestId = BusinessApi.newRequestId();
 
   int _i(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
 
@@ -67,6 +69,7 @@ class _SubjectOutStrictScreenState extends State<SubjectOutStrictScreen> {
       }
 
       await SubjectLotService.outStrict(
+        requestId: _requestId,
         buildingId: widget.buildingId,
         qty: qty,
         outKind: _kind,

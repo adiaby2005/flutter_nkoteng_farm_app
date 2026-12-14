@@ -52,7 +52,7 @@ class HomeScreen extends StatelessWidget {
           title: 'Bâtiments',
           subtitle: 'Lots actifs, rapports journaliers',
           icon: Icons.home_work,
-          onTap: () => _go(context, const BuildingsScreen()),
+          onTap: () => _go(context, BuildingsScreen(canManage: profile.isAdmin || profile.isVet || profile.isFarmer)),
         ),
 
       // Gestion intrants/stocks

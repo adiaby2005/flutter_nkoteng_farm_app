@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../services/subject_lot_service.dart';
+import '../services/business_api.dart';
 
 class ActiveLotEditScreen extends StatefulWidget {
   final String buildingId;
@@ -28,6 +29,10 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
   bool _loading = true;
   bool _saving = false;
   String _lotId = '';
+  int _expectedQty = 0;
+  Map<String, dynamic> _expectedMeta = {};
+  final _reasonCtrl = TextEditingController();
+  late final _requestId = BusinessApi.newRequestId();
 
   int _i(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
 
@@ -52,20 +57,6 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
           .collection('stocks_subjects')
           .doc('BUILDING_${widget.buildingId}');
 
-  DocumentReference<Map<String, dynamic>> _lotRef(String lotId) =>
-      FirebaseFirestore.instance
-          .collection('farms')
-          .doc(SubjectLotService.farmId)
-          .collection('subjects_lots')
-          .doc(lotId);
-
-  DocumentReference<Map<String, dynamic>> get _movementRef =>
-      FirebaseFirestore.instance
-          .collection('farms')
-          .doc(SubjectLotService.farmId)
-          .collection('subjects_movements')
-          .doc();
-
   String _asStr(dynamic v) => (v ?? '').toString();
   int _asInt(dynamic v) => (v is num) ? v.toInt() : int.tryParse('${v ?? 0}') ?? 0;
 
@@ -78,7 +69,7 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
   Future<void> _loadActiveLot() async {
     setState(() => _loading = true);
     try {
-      final snap = await _activeRef.get(const GetOptions(source: Source.serverAndCache));
+      final snap = await _activeRef.get(const GetOptions(source: Source.server));
       final data = snap.data();
       if (data == null || data['active'] != true) {
         _snack("Aucun lot actif dans ce bâtiment.", false);
@@ -95,9 +86,11 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
       if (ts is Timestamp) _startedAtOverride = ts.toDate();
 
       // Charger le stock exact depuis stocks_subjects
-      final stockSnap = await _subjectsStockRef.get();
-      final stockQty = _asInt(stockSnap.data()?['totalOnHand']);
+      final stockSnap = await _subjectsStockRef.get(const GetOptions(source: Source.server));
+      final stockQty = _asInt(stockSnap.data()?['totalOnHand'] ?? stockSnap.data()?['activeSubjects'] ?? stockSnap.data()?['currentQty']);
       _subjectsCtrl.text = stockQty.toString();
+      _expectedQty = stockQty;
+      _expectedMeta = {'strain': _strainCtrl.text, 'startAgeWeeks': _i(_ageWeeksCtrl), 'startAgeDays': _i(_ageDaysCtrl), 'startedAtMs': ts is Timestamp ? ts.millisecondsSinceEpoch : null};
 
     } catch (e) {
       _snack("Erreur chargement: $e", false);
@@ -133,9 +126,9 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
     if (_saving) return;
 
     final strain = _strainCtrl.text.trim();
-    final totalOnHand = _i(_subjectsCtrl);
-    final w = _i(_ageWeeksCtrl);
-    final d = _i(_ageDaysCtrl);
+    final totalOnHand = int.tryParse(_subjectsCtrl.text.trim()) ?? -1;
+    final w = int.tryParse(_ageWeeksCtrl.text.trim()) ?? -1;
+    final d = int.tryParse(_ageDaysCtrl.text.trim()) ?? -1;
 
     if (strain.isEmpty) {
       _snack("Souche obligatoire.", false);
@@ -152,68 +145,13 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
 
     setState(() => _saving = true);
     try {
-      final now = FieldValue.serverTimestamp();
-      final startedTs = _startedAtOverride != null ? Timestamp.fromDate(_startedAtOverride!) : null;
-
-      await FirebaseFirestore.instance.runTransaction((tx) async {
-        // 1. LECTURES (READS MUST BE FIRST)
-        DocumentSnapshot<Map<String, dynamic>>? lSnap;
-        DocumentReference<Map<String, dynamic>>? lRef;
-
-        if (_lotId.isNotEmpty) {
-          lRef = _lotRef(_lotId);
-          lSnap = await tx.get(lRef);
-        }
-
-        final activeSnap = await tx.get(_activeRef);
-        final activeBefore = activeSnap.data() ?? {};
-
-        // 2. ÉCRITURES (WRITES)
-        final updatePayload = <String, dynamic>{
-          'strain': strain,
-          'startAgeWeeks': w,
-          'startAgeDays': d,
-          'updatedAt': now,
-        };
-        if (startedTs != null) updatePayload['startedAt'] = startedTs;
-
-        // Active lot doc
-        tx.set(_activeRef, updatePayload, SetOptions(merge: true));
-
-        // Lot maître subjects_lots
-        if (lRef != null && lSnap != null && lSnap.exists) {
-          final lotPayload = Map<String, dynamic>.from(updatePayload);
-          lotPayload['totalOnHand'] = totalOnHand;
-          tx.set(lRef, lotPayload, SetOptions(merge: true));
-        }
-
-        // Stock bâtiment
-        tx.set(
-          _subjectsStockRef,
-          {
-            'buildingId': widget.buildingId,
-            'totalOnHand': totalOnHand,
-            'updatedAt': now,
-          },
-          SetOptions(merge: true),
-        );
-
-        // Audit movement
-        tx.set(_movementRef, {
-          'type': 'EDIT_ACTIVE_LOT',
-          'lotId': _lotId,
-          'buildingId': widget.buildingId,
-          'before': activeBefore,
-          'after': {
-            'strain': strain,
-            'startAgeWeeks': w,
-            'startAgeDays': d,
-            'totalOnHand': totalOnHand,
-            if (startedTs != null) 'startedAt': startedTs,
-          },
-          'createdAt': now,
-          'source': 'mobile_app',
-        });
+      await BusinessApi.call('nkEditActiveSubjectLot', {
+        'buildingId': widget.buildingId, 'lotId': _lotId,
+        'strain': strain, 'startAgeWeeks': w, 'startAgeDays': d,
+        'totalOnHand': totalOnHand, 'expectedQty': _expectedQty,
+        'expectedMeta': _expectedMeta, 'reason': _reasonCtrl.text.trim(),
+        'startedAtMs': _startedAtOverride?.millisecondsSinceEpoch,
+        'requestId': _requestId,
       });
 
       _snack("✅ Lot actif et stock synchronisés", true);
@@ -227,6 +165,7 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
 
   @override
   void dispose() {
+    _reasonCtrl.dispose();
     _strainCtrl.dispose();
     _subjectsCtrl.dispose();
     _ageWeeksCtrl.dispose();
@@ -321,6 +260,8 @@ class _ActiveLotEditScreenState extends State<ActiveLotEditScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          TextField(controller: _reasonCtrl, maxLength: 500, decoration: const InputDecoration(labelText: 'Motif (obligatoire si stock modifié)')),
           const SizedBox(height: 18),
           FilledButton.icon(
             onPressed: _saving ? null : _save,

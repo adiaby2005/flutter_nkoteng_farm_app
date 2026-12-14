@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/subject_lot_service.dart';
+import '../services/business_api.dart';
 
 class SubjectTransferStrictScreen extends StatefulWidget {
   final String fromBuildingId;
@@ -22,6 +23,7 @@ class _SubjectTransferStrictScreenState extends State<SubjectTransferStrictScree
   String? _toBuildingName;
 
   bool _saving = false;
+  late final String _requestId = BusinessApi.newRequestId();
 
   int _i(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
 
@@ -50,6 +52,7 @@ class _SubjectTransferStrictScreenState extends State<SubjectTransferStrictScree
     setState(() => _saving = true);
     try {
       await SubjectLotService.transferStrict(
+        requestId: _requestId,
         fromBuildingId: widget.fromBuildingId,
         toBuildingId: toId,
         qty: _i(_qtyCtrl),

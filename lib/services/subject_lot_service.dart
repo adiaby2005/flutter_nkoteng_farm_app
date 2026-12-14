@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'business_api.dart';
 
 class SubjectLotService {
   // Identifiant de ferme aligné sur la base de données Firestore
@@ -53,65 +54,16 @@ class SubjectLotService {
     required int startAgeWeeks,
     required int startAgeDays,
     DateTime? startedAtOverride,
+    String? requestId,
   }) async {
-    final db = FirebaseFirestore.instance;
-    final lotRef = _farmRef().collection('subjects_lots').doc();
-    final activeRef = _farmRef().collection('building_active_lots').doc(buildingId);
-    final stockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$buildingId');
-    final movementRef = _farmRef().collection('subjects_movements').doc();
-
-    final now = FieldValue.serverTimestamp();
-    final startedTs = startedAtOverride != null
-        ? Timestamp.fromDate(startedAtOverride)
-        : now;
-
-    await db.runTransaction((tx) async {
-      final activeSnap = await tx.get(activeRef);
-      if (activeSnap.exists && activeSnap.data()?['active'] == true) {
-        throw Exception("Un lot actif existe déjà dans ce bâtiment.");
-      }
-
-      tx.set(lotRef, {
-        'lotId': lotRef.id,
-        'buildingId': buildingId,
-        'strain': strain,
-        'initialQty': qtyIn,
-        'totalOnHand': qtyIn,
-        'startAgeWeeks': startAgeWeeks,
-        'startAgeDays': startAgeDays,
-        'startedAt': startedTs,
-        'createdAt': now,
-        'updatedAt': now,
-      });
-
-      tx.set(activeRef, {
-        'active': true,
-        'lotId': lotRef.id,
-        'buildingId': buildingId,
-        'strain': strain,
-        'startAgeWeeks': startAgeWeeks,
-        'startAgeDays': startAgeDays,
-        'startedAt': startedTs,
-        'updatedAt': now,
-      });
-
-      tx.set(stockRef, {
-        'buildingId': buildingId,
-        'totalOnHand': qtyIn,
-        'updatedAt': now,
-      }, SetOptions(merge: true));
-
-      tx.set(movementRef, {
-        'type': 'LOT_ENTRY',
-        'lotId': lotRef.id,
-        'buildingId': buildingId,
-        'qty': qtyIn,
-        'createdAt': now,
-        'source': 'mobile_app',
-      });
+    final result = await BusinessApi.call('nkEnterSubjectLot', {
+      'buildingId': buildingId, 'strain': strain, 'qtyIn': qtyIn,
+      'startAgeWeeks': startAgeWeeks, 'startAgeDays': startAgeDays,
+      if (startedAtOverride != null) 'startedAtMs': startedAtOverride.millisecondsSinceEpoch,
+      'requestId': requestId ?? BusinessApi.newRequestId(),
     });
+    return result['lotId'] as String;
 
-    return lotRef.id;
   }
 
   // ===========================================================================
@@ -125,61 +77,13 @@ class SubjectLotService {
     required String outKind,
     String? note,
     Map<String, dynamic>? saleInfo,
+    String? requestId,
   }) async {
-    final db = FirebaseFirestore.instance;
-    final activeRef = _farmRef().collection('building_active_lots').doc(buildingId);
-    final stockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$buildingId');
-    final movementRef = _farmRef().collection('subjects_movements').doc();
-
-    final now = FieldValue.serverTimestamp();
-
-    await db.runTransaction((tx) async {
-      final activeSnap = await tx.get(activeRef);
-      if (!activeSnap.exists || activeSnap.data()?['active'] != true) {
-        throw Exception("Aucun lot actif dans ce bâtiment.");
-      }
-
-      final lotId = activeSnap.data()?['lotId'] as String?;
-      if (lotId == null || lotId.isEmpty) {
-        throw Exception("ID du lot actif manquant.");
-      }
-
-      final lotRef = _farmRef().collection('subjects_lots').doc(lotId);
-      final lotSnap = await tx.get(lotRef);
-      final stockSnap = await tx.get(stockRef);
-
-      final currentStockQty = (stockSnap.data()?['totalOnHand'] is num)
-          ? (stockSnap.data()?['totalOnHand'] as num).toInt()
-          : 0;
-
-      if (currentStockQty < qty) {
-        throw Exception("Stock insuffisant ($currentStockQty disponibles).");
-      }
-
-      final newQty = currentStockQty - qty;
-
-      tx.set(stockRef, {'totalOnHand': newQty, 'updatedAt': now}, SetOptions(merge: true));
-      if (lotSnap.exists) {
-        tx.set(lotRef, {'totalOnHand': newQty, 'updatedAt': now}, SetOptions(merge: true));
-      }
-
-      final movementData = <String, dynamic>{
-        'type': 'OUT_$outKind',
-        'outKind': outKind,
-        'lotId': lotId,
-        'buildingId': buildingId,
-        'qty': qty,
-        'note': note ?? '',
-        'createdAt': now,
-        'source': 'mobile_app',
-      };
-
-      if (saleInfo != null && saleInfo.isNotEmpty) {
-        movementData['saleInfo'] = saleInfo;
-      }
-
-      tx.set(movementRef, movementData);
+    await BusinessApi.call('nkOutSubjects', {
+      'buildingId': buildingId, 'qty': qty, 'outKind': outKind,
+      'note': note, 'saleInfo': saleInfo, 'requestId': requestId ?? BusinessApi.newRequestId(),
     });
+
   }
 
   // ===========================================================================
@@ -192,70 +96,13 @@ class SubjectLotService {
     required String toBuildingId,
     required int qty,
     String? note,
+    String? requestId,
   }) async {
-    final db = FirebaseFirestore.instance;
-
-    final fromActiveRef = _farmRef().collection('building_active_lots').doc(fromBuildingId);
-    final toActiveRef = _farmRef().collection('building_active_lots').doc(toBuildingId);
-
-    final fromStockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$fromBuildingId');
-    final toStockRef = _farmRef().collection('stocks_subjects').doc('BUILDING_$toBuildingId');
-
-    final movementRef = _farmRef().collection('subjects_movements').doc();
-    final now = FieldValue.serverTimestamp();
-
-    await db.runTransaction((tx) async {
-      final fromActiveSnap = await tx.get(fromActiveRef);
-      final toActiveSnap = await tx.get(toActiveRef);
-
-      if (!fromActiveSnap.exists || fromActiveSnap.data()?['active'] != true) {
-        throw Exception("Le bâtiment d'origine n'a pas de lot actif.");
-      }
-      if (!toActiveSnap.exists || toActiveSnap.data()?['active'] != true) {
-        throw Exception("Le bâtiment de destination n'a pas de lot actif.");
-      }
-
-      final fromLotId = fromActiveSnap.data()?['lotId'] as String;
-      final toLotId = toActiveSnap.data()?['lotId'] as String;
-
-      final fromLotRef = _farmRef().collection('subjects_lots').doc(fromLotId);
-      final toLotRef = _farmRef().collection('subjects_lots').doc(toLotId);
-
-      final fromStockSnap = await tx.get(fromStockRef);
-      final toStockSnap = await tx.get(toStockRef);
-
-      final fromStockQty = (fromStockSnap.data()?['totalOnHand'] is num)
-          ? (fromStockSnap.data()?['totalOnHand'] as num).toInt()
-          : 0;
-      final toStockQty = (toStockSnap.data()?['totalOnHand'] is num)
-          ? (toStockSnap.data()?['totalOnHand'] as num).toInt()
-          : 0;
-
-      if (fromStockQty < qty) {
-        throw Exception("Stock d'origine insuffisant ($fromStockQty disponibles).");
-      }
-
-      final newFromQty = fromStockQty - qty;
-      final newToQty = toStockQty + qty;
-
-      tx.set(fromStockRef, {'totalOnHand': newFromQty, 'updatedAt': now}, SetOptions(merge: true));
-      tx.set(fromLotRef, {'totalOnHand': newFromQty, 'updatedAt': now}, SetOptions(merge: true));
-
-      tx.set(toStockRef, {'totalOnHand': newToQty, 'updatedAt': now}, SetOptions(merge: true));
-      tx.set(toLotRef, {'totalOnHand': newToQty, 'updatedAt': now}, SetOptions(merge: true));
-
-      tx.set(movementRef, {
-        'type': 'TRANSFER',
-        'fromBuildingId': fromBuildingId,
-        'toBuildingId': toBuildingId,
-        'fromLotId': fromLotId,
-        'toLotId': toLotId,
-        'qty': qty,
-        'note': note ?? '',
-        'createdAt': now,
-        'source': 'mobile_app',
-      });
+    await BusinessApi.call('nkTransferSubjects', {
+      'fromBuildingId': fromBuildingId, 'toBuildingId': toBuildingId,
+      'qty': qty, 'note': note, 'requestId': requestId ?? BusinessApi.newRequestId(),
     });
+
   }
 
   // ===========================================================================

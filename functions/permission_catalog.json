@@ -72,6 +72,7 @@
     "action": "Créer",
     "roles": [
       "ADMIN",
+      "FERMIER",
       "VETERINAIRE"
     ]
   },
@@ -81,13 +82,14 @@
     "action": "Modifier",
     "roles": [
       "ADMIN",
+      "FERMIER",
       "VETERINAIRE"
     ]
   },
   {
     "code": "BUILDINGS_DELETE",
     "group": "Bâtiments",
-    "action": "Supprimer",
+    "action": "Suppression (non disponible)",
     "roles": [
       "ADMIN",
       "VETERINAIRE"
@@ -682,7 +684,7 @@
   {
     "code": "SUBJECTS_MOVEMENTS_UPDATE",
     "group": "Mouvements sujets",
-    "action": "Modifier",
+    "action": "Modifier (non disponible)",
     "roles": [
       "ADMIN",
       "FERMIER",
@@ -692,7 +694,7 @@
   {
     "code": "SUBJECTS_MOVEMENTS_DELETE",
     "group": "Mouvements sujets",
-    "action": "Supprimer",
+    "action": "Supprimer (non disponible)",
     "roles": [
       "ADMIN"
     ]

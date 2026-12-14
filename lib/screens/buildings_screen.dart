@@ -4,6 +4,7 @@ import '../models/building.dart';
 import '../services/building_service.dart';
 
 import 'building_detail_screen.dart';
+import 'building_form_screen.dart';
 import 'daily_entries_history_screen.dart';
 import 'daily_entry_screen.dart';
 
@@ -14,8 +15,9 @@ import 'active_lot_edit_screen.dart';
 import 'subject_out_strict_screen.dart'; // ✅ NOUVEAU
 
 class BuildingsScreen extends StatelessWidget {
-  const BuildingsScreen({super.key});
+  const BuildingsScreen({super.key, this.canManage = false});
 
+  final bool canManage;
   static const String _farmId = 'farm_nkoteng';
 
   void _openBuildingDetail(BuildContext context, Building b) {
@@ -97,6 +99,10 @@ class BuildingsScreen extends StatelessWidget {
                     leading: const Icon(Icons.home_work),
                     title: Text(b.name),
                     subtitle: Text('Capacité : ${b.capacity}'),
+                  ),
+                  if (canManage) ListTile(
+                    leading: const Icon(Icons.edit), title: const Text('Modifier le bâtiment'),
+                    onTap: () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => BuildingFormScreen(building: b))); },
                   ),
                   const Divider(height: 0),
 
@@ -191,7 +197,7 @@ class BuildingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Bâtiments')),
+      appBar: AppBar(title: const Text('Bâtiments'), actions: [if (canManage) IconButton(tooltip: 'Créer un bâtiment', icon: const Icon(Icons.add), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BuildingFormScreen())))]),
       body: StreamBuilder<List<Building>>(
         stream: BuildingService.streamBuildings(),
         builder: (context, snap) {

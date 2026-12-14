@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'business_scope_screen.dart';
 
 const _farmId = 'farm_nkoteng';
 const _roles = ['FERMIER', 'VETERINAIRE', 'DEPOT'];
@@ -81,7 +82,7 @@ class _PermissionProfilesScreenState extends State<PermissionProfilesScreen> {
       if (!_loaded && !_busy) const Text('Actualisez pour charger les profils.'),
       if (_loaded) Expanded(child: TabBarView(children: [
         ListView(padding: const EdgeInsets.all(12), children: [
-          const Text('Phase transitoire : les profils restreignent les droits du rôle historique. Les administrateurs restent hors profil.'),
+          const Text('Phase transitoire : les profils restreignent les droits historiques, sauf création/modification des bâtiments explicitement accordée aux fermiers. Les administrateurs restent hors profil.'),
           const SizedBox(height: 12),
           FilledButton.icon(onPressed: _busy ? null : () => _edit(), icon: const Icon(Icons.add), label: const Text('Nouveau profil')),
           ..._profiles.map((p) => Card(child: ListTile(title: Text('${p['name']}'), subtitle: Text('${p['legacyRole']} · ${p['active'] == true ? 'Actif' : 'Inactif'} · ${(p['permissions'] as List).length} droits'), trailing: const Icon(Icons.edit), onTap: _busy ? null : () => _edit(p)))),
@@ -90,7 +91,7 @@ class _PermissionProfilesScreenState extends State<PermissionProfilesScreen> {
           if (snapshot.hasError) return const Center(child: Text('Lecture impossible.', style: TextStyle(color: Colors.red)));
           if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
           final docs = snapshot.data!.docs.where((d) => d.data()['deletedAt'] == null && _roles.contains(d.data()['role'])).toList();
-          return ListView(children: docs.map((d) => ListTile(title: Text('${d.data()['displayName'] ?? d.id}'), subtitle: Text('${d.data()['role']} · ${_profileName(d.data()['permissionProfileId'])}'), trailing: const Icon(Icons.manage_accounts), onTap: _busy ? null : () => _assign(d.id,d.data()))).toList());
+          return ListView(children: docs.map((d) => ListTile(title: Text('${d.data()['displayName'] ?? d.id}'), subtitle: Text('${d.data()['role']} · ${_profileName(d.data()['permissionProfileId'])}'), trailing: IconButton(tooltip: 'Périmètres métier (pilote)', icon: const Icon(Icons.location_on), onPressed: _busy ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => BusinessScopeScreen(uid: d.id, user: d.data())))), onTap: _busy ? null : () => _assign(d.id,d.data()))).toList());
         }),
       ])),
     ]),

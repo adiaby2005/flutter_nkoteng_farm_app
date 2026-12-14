@@ -80,9 +80,7 @@ service cloud.firestore {
       // Buildings
       match /buildings/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'BUILDINGS_READ');
-        allow create: if (isAdmin(farmId) || isVet(farmId)) && hasPermission(farmId, 'BUILDINGS_CREATE');
-        allow update: if (isAdmin(farmId) || isVet(farmId)) && hasPermission(farmId, 'BUILDINGS_UPDATE');
-        allow delete: if (isAdmin(farmId) || isVet(farmId)) && hasPermission(farmId, 'BUILDINGS_DELETE');
+        allow write: if false; // NK05A : uniquement Cloud Functions; aucune suppression physique.
       }
 
       // Building active lots
@@ -208,9 +206,7 @@ service cloud.firestore {
       // Subjects movements
       match /subjects_movements/{docId} {
         allow read: if (isStaffFarm(farmId)) && hasPermission(farmId, 'SUBJECTS_MOVEMENTS_READ');
-        allow create: if (isStaffFarm(farmId)) && hasPermission(farmId, 'SUBJECTS_MOVEMENTS_CREATE');
-        allow update: if (isStaffFarm(farmId)) && hasPermission(farmId, 'SUBJECTS_MOVEMENTS_UPDATE');
-        allow delete: if (isAdmin(farmId)) && hasPermission(farmId, 'SUBJECTS_MOVEMENTS_DELETE');
+        allow write: if false; // Journal des mouvements géré uniquement par le serveur.
       }
 
       // Invites
