@@ -45,8 +45,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     }
   }
 
-  Future<void> _call(String name, Map<String, dynamic> data) async {
-    await _functions.httpsCallable(name).call(data);
+  Future<dynamic> _call(String name, Map<String, dynamic> data) async {
+    final result = await _functions.httpsCallable(name).call(data);
+    return result.data;
   }
 
   Future<void> _form({String? uid, Map<String, dynamic>? data}) async {
@@ -57,7 +58,26 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     if (!mounted || result == null) return;
     await _run(() async {
       if (uid == null) {
-        await _call('nkCreateUser', result);
+        final response = await _call('nkCreateUser', result);
+        if (result['initialPasswordMode'] == 'temporary') {
+          if (!mounted) return;
+          final password = response is Map ? response['temporaryPassword'] : null;
+          if (password is! String || password.isEmpty) {
+            _notice('Compte créé, mais mot de passe non reçu. Envoyez un lien de réinitialisation.', error: true);
+            return;
+          }
+          await showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
+            title: const Text('Mot de passe temporaire'),
+            content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(result['email'] as String), const SizedBox(height: 12),
+              SelectableText(password), const SizedBox(height: 12),
+              const Text('À communiquer uniquement à cet employé par un canal sûr. Ce mot de passe ne sera plus affiché. Le changement est obligatoire à la première connexion.'),
+            ])),
+            actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fermer'))],
+          ));
+          _notice('Compte créé. Changement du mot de passe obligatoire.');
+          return;
+        }
         try {
           await _auth.sendPasswordResetEmail(email: result['email'] as String);
           _notice('Compte créé. Demande d’envoi du lien de définition du mot de passe effectuée.');
@@ -78,10 +98,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     }
     final active = data['active'] == true;
     final name = _text(data['displayName']);
-    final label = action == 'delete' ? 'Supprimer logiquement' : action == 'reset' ? 'Envoyer un lien de réinitialisation' : active ? 'Désactiver' : 'Réactiver';
+    final label = action == 'delete' ? 'Supprimer logiquement' : action == 'reset' ? 'Envoyer un lien de réinitialisation' : action == 'resetTemporary' ? 'Réinitialiser le mot de passe' : active ? 'Désactiver' : 'Réactiver';
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: Text(label),
-      content: Text(action == 'delete' ? '$name : les accès seront retirés, mais le profil et l’historique seront conservés.' : '$label : $name ?'),
+      content: Text(action == 'delete' ? '$name : les accès seront retirés, mais le profil et l’historique seront conservés.' : action == 'resetTemporary' ? '$name : son ancien mot de passe ne sera plus valide. Les accès métier seront bloqués jusqu’au changement obligatoire du nouveau mot de passe temporaire.' : '$label : $name ?'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirmer'))],
     ));
     if (!mounted || confirmed != true) return;
@@ -91,6 +111,24 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         if (email.isEmpty) { _notice('Adresse e-mail absente.', error: true); return; }
         await _auth.sendPasswordResetEmail(email: email);
         _notice('Demande d’envoi du lien effectuée.');
+      } else if (action == 'resetTemporary') {
+        final response = await _call('nkResetUserPassword', {'uid': uid});
+        if (!mounted) return;
+        final password = response is Map ? response['temporaryPassword'] : null;
+        if (password is! String || password.isEmpty) {
+          _notice('Réinitialisation non confirmée : mot de passe non reçu. Vérifiez le compte avant de réessayer.', error: true);
+          return;
+        }
+        await showDialog<void>(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
+          title: const Text('Nouveau mot de passe temporaire'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_text(data['email'])), const SizedBox(height: 12),
+            SelectableText(password), const SizedBox(height: 12),
+            const Text('À transmettre uniquement à cet employé par un canal sûr. Le mot de passe ne sera plus affiché. L’employé doit se déconnecter, se reconnecter et le changer obligatoirement.'),
+          ])),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fermer'))],
+        ));
+        _notice('Mot de passe réinitialisé. Changement obligatoire.');
       } else if (action == 'delete') {
         await _call('nkDeleteUser', {'uid': uid});
         _notice('Compte supprimé logiquement.');
@@ -130,7 +168,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
               return ListTile(
                 leading: Icon(deleted ? Icons.person_off : Icons.person, color: active ? Colors.green : Colors.grey),
                 title: Text(_text(data['displayName']).isEmpty ? '(Sans nom)' : _text(data['displayName'])),
-                subtitle: Text('${_text(data['email'])}\n${_text(data['role'])} · ${deleted ? 'Supprimé' : active ? 'Actif' : 'Inactif'}${mine ? ' · Moi' : ''}'),
+                subtitle: Text('${_text(data['email'])}\n${_text(data['role'])} · ${deleted ? 'Supprimé' : active ? 'Actif' : 'Inactif'}${data['passwordChangeRequired'] == true ? ' · Mot de passe à changer' : ''}${mine ? ' · Moi' : ''}'),
                 isThreeLine: true,
                 trailing: deleted || mine ? null : PopupMenuButton<String>(
                   enabled: !_busy,
@@ -138,6 +176,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'edit', child: Text('Modifier')),
                     PopupMenuItem(value: 'status', child: Text(active ? 'Désactiver' : 'Réactiver')),
+                    if (active) const PopupMenuItem(value: 'resetTemporary', child: Text('Réinitialiser le mot de passe')),
                     if (active) const PopupMenuItem(value: 'reset', child: Text('Envoyer un lien')),
                     const PopupMenuItem(value: 'delete', child: Text('Supprimer logiquement', style: TextStyle(color: Colors.red))),
                   ],
@@ -162,6 +201,7 @@ class _UserFormState extends State<_UserForm> {
   final _key = GlobalKey<FormState>();
   late final _name = TextEditingController(text: (widget.data?['displayName'] ?? '').toString());
   late final _email = TextEditingController(text: (widget.data?['email'] ?? '').toString());
+  String _mode = 'temporary';
   late String? _role = widget.data == null ? 'FERMIER' : _roles.contains(widget.data?['role']) ? widget.data!['role'] as String : null;
   @override
   void dispose() { _name.dispose(); _email.dispose(); super.dispose(); }
@@ -173,11 +213,18 @@ class _UserFormState extends State<_UserForm> {
         TextFormField(controller: _name, decoration: const InputDecoration(labelText: 'Nom complet'), validator: (v) => v == null || v.trim().isEmpty || v.trim().length > 120 ? 'Nom obligatoire (120 caractères maximum)' : null),
         TextFormField(controller: _email, readOnly: !create, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Adresse e-mail'), validator: (v) => create && (v == null || !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v.trim()) || v.trim().length > 254) ? 'Adresse e-mail valide obligatoire' : null),
         DropdownButtonFormField<String>(initialValue: _role, decoration: const InputDecoration(labelText: 'Rôle transitoire'), items: _roles.map((role) => DropdownMenuItem(value: role, child: Text(role))).toList(), onChanged: (v) => setState(() => _role = v), validator: (v) => v == null ? 'Sélectionnez un rôle' : null),
-        if (create) const Padding(padding: EdgeInsets.only(top: 12), child: Text('Le compte recevra un lien Firebase pour définir son mot de passe. Aucun mot de passe ne sera affiché.')),
+        if (create) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(initialValue: _mode, decoration: const InputDecoration(labelText: 'Activation'), items: const [
+            DropdownMenuItem(value: 'temporary', child: Text('Mot de passe temporaire')),
+            DropdownMenuItem(value: 'email', child: Text('Lien par e-mail')),
+          ], onChanged: (v) { if (v != null) setState(() => _mode = v); }),
+          Padding(padding: const EdgeInsets.only(top: 12), child: Text(_mode == 'temporary' ? 'Le mot de passe sera affiché une seule fois. Changement obligatoire à la connexion.' : 'Un lien sera envoyé pour définir le mot de passe.')),
+        ],
       ]))),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')), FilledButton(onPressed: () {
         if (_key.currentState?.validate() != true) return;
-        Navigator.pop(context, <String, dynamic>{'displayName': _name.text.trim(), 'role': _role, if (create) 'email': _email.text.trim().toLowerCase()});
+        Navigator.pop(context, <String, dynamic>{'displayName': _name.text.trim(), 'role': _role, if (create) 'email': _email.text.trim().toLowerCase(), if (create) 'initialPasswordMode': _mode});
       }, child: Text(create ? 'Créer' : 'Enregistrer'))],
     );
   }

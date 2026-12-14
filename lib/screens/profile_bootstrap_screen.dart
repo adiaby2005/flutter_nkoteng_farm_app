@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import 'home_screen.dart';
+import 'initial_password_screen.dart';
 
 const String kFarmId = 'farm_nkoteng';
 
@@ -58,6 +59,25 @@ class ProfileBootstrapScreen extends StatelessWidget {
           );
         }
 
+        if (data['passwordChangeRequired'] == true) {
+          return InitialPasswordScreen(key: ValueKey(user.uid));
+        }
+        final cutoff = data['passwordChangedAfter'];
+        if (cutoff is int) {
+          return FutureBuilder<IdTokenResult>(
+            future: user.getIdTokenResult(),
+            builder: (context, token) {
+              if (token.connectionState == ConnectionState.waiting) {
+                return const Scaffold(body: Center(child: CircularProgressIndicator()));
+              }
+              final time = token.data?.authTime;
+              if (time == null || time.millisecondsSinceEpoch ~/ 1000 <= cutoff) {
+                return ContactAdminScreen(email: profile.email, reason: 'Veuillez vous reconnecter après le changement de mot de passe.');
+              }
+              return HomeScreen(profile: profile);
+            },
+          );
+        }
         return HomeScreen(profile: profile);
       },
     );

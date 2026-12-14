@@ -1,0 +1,836 @@
+[
+  {
+    "code": "FARMS_READ",
+    "group": "Ferme",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "FARMS_WRITE",
+    "group": "Ferme",
+    "action": "Écrire",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "CUSTOMERS_READ",
+    "group": "Clients",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "CUSTOMERS_CREATE",
+    "group": "Clients",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "DEPOT"
+    ]
+  },
+  {
+    "code": "CUSTOMERS_UPDATE",
+    "group": "Clients",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "DEPOT"
+    ]
+  },
+  {
+    "code": "CUSTOMERS_DELETE",
+    "group": "Clients",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN",
+      "DEPOT"
+    ]
+  },
+  {
+    "code": "BUILDINGS_READ",
+    "group": "Bâtiments",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "BUILDINGS_CREATE",
+    "group": "Bâtiments",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "BUILDINGS_UPDATE",
+    "group": "Bâtiments",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "BUILDINGS_DELETE",
+    "group": "Bâtiments",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "BUILDING_ACTIVE_LOTS_READ",
+    "group": "Lots actifs",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "BUILDING_ACTIVE_LOTS_CREATE",
+    "group": "Lots actifs",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "BUILDING_ACTIVE_LOTS_UPDATE",
+    "group": "Lots actifs",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "BUILDING_ACTIVE_LOTS_DELETE",
+    "group": "Lots actifs",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRIES_READ",
+    "group": "Rapports journaliers",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRIES_CREATE",
+    "group": "Rapports journaliers",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRIES_UPDATE",
+    "group": "Rapports journaliers",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRIES_DELETE",
+    "group": "Rapports journaliers",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DAILY_MORTALITY_READ",
+    "group": "Mortalité",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_MORTALITY_CREATE",
+    "group": "Mortalité",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_MORTALITY_UPDATE",
+    "group": "Mortalité",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_MORTALITY_DELETE",
+    "group": "Mortalité",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "EXPENSES_READ",
+    "group": "Dépenses",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "EXPENSES_CREATE",
+    "group": "Dépenses",
+    "action": "Créer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "EXPENSES_UPDATE",
+    "group": "Dépenses",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "EXPENSES_DELETE",
+    "group": "Dépenses",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "ITEMS_READ",
+    "group": "Catalogue intrants",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "ITEMS_CREATE",
+    "group": "Catalogue intrants",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "ITEMS_UPDATE",
+    "group": "Catalogue intrants",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "ITEMS_DELETE",
+    "group": "Catalogue intrants",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_ITEMS_READ",
+    "group": "Stocks intrants",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_ITEMS_CREATE",
+    "group": "Stocks intrants",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_ITEMS_UPDATE",
+    "group": "Stocks intrants",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_ITEMS_DELETE",
+    "group": "Stocks intrants",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "PURCHASES_READ",
+    "group": "Achats",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "PURCHASES_CREATE",
+    "group": "Achats",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "PURCHASES_UPDATE",
+    "group": "Achats",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "PURCHASES_DELETE",
+    "group": "Achats",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "ITEMS_MOVEMENTS_READ",
+    "group": "Mouvements intrants",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "ITEMS_MOVEMENTS_CREATE",
+    "group": "Mouvements intrants",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "ITEMS_MOVEMENTS_UPDATE",
+    "group": "Mouvements intrants",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "ITEMS_MOVEMENTS_DELETE",
+    "group": "Mouvements intrants",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DEPOTS_READ",
+    "group": "Dépôts",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DEPOTS_CREATE",
+    "group": "Dépôts",
+    "action": "Créer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DEPOTS_UPDATE",
+    "group": "Dépôts",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DEPOTS_DELETE",
+    "group": "Dépôts",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "EGG_MOVEMENTS_READ",
+    "group": "Mouvements œufs",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "EGG_MOVEMENTS_CREATE",
+    "group": "Mouvements œufs",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "EGG_MOVEMENTS_UPDATE",
+    "group": "Mouvements œufs",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "EGG_MOVEMENTS_DELETE",
+    "group": "Mouvements œufs",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DEPOT_SALES_READ",
+    "group": "Ventes dépôt",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DEPOT_SALES_CREATE",
+    "group": "Ventes dépôt",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "DEPOT"
+    ]
+  },
+  {
+    "code": "DEPOT_SALES_UPDATE",
+    "group": "Ventes dépôt",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "DEPOT"
+    ]
+  },
+  {
+    "code": "DEPOT_SALES_DELETE",
+    "group": "Ventes dépôt",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "STOCKS_EGGS_READ",
+    "group": "Stocks œufs",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_EGGS_CREATE",
+    "group": "Stocks œufs",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_EGGS_UPDATE",
+    "group": "Stocks œufs",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_EGGS_DELETE",
+    "group": "Stocks œufs",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "STOCKS_SUBJECTS_READ",
+    "group": "Stocks sujets",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_SUBJECTS_CREATE",
+    "group": "Stocks sujets",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_SUBJECTS_UPDATE",
+    "group": "Stocks sujets",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "STOCKS_SUBJECTS_DELETE",
+    "group": "Stocks sujets",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "SUBJECTS_LOTS_READ",
+    "group": "Lots sujets",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "SUBJECTS_LOTS_CREATE",
+    "group": "Lots sujets",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "SUBJECTS_LOTS_UPDATE",
+    "group": "Lots sujets",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "SUBJECTS_LOTS_DELETE",
+    "group": "Lots sujets",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "LOTS_READ",
+    "group": "Lots",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "LOTS_CREATE",
+    "group": "Lots",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "LOTS_UPDATE",
+    "group": "Lots",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "LOTS_DELETE",
+    "group": "Lots",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "SUBJECTS_MOVEMENTS_READ",
+    "group": "Mouvements sujets",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "SUBJECTS_MOVEMENTS_CREATE",
+    "group": "Mouvements sujets",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "SUBJECTS_MOVEMENTS_UPDATE",
+    "group": "Mouvements sujets",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "SUBJECTS_MOVEMENTS_DELETE",
+    "group": "Mouvements sujets",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "IDEMPOTENCY_READ",
+    "group": "Idempotence",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "IDEMPOTENCY_CREATE",
+    "group": "Idempotence",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "DEPOT",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_SUPPLIES_CONSUMPTION_READ",
+    "group": "Consommations fournitures",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_SUPPLIES_CONSUMPTION_CREATE",
+    "group": "Consommations fournitures",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_SUPPLIES_CONSUMPTION_UPDATE",
+    "group": "Consommations fournitures",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_SUPPLIES_CONSUMPTION_DELETE",
+    "group": "Consommations fournitures",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRY_ADJUSTMENTS_READ",
+    "group": "Régularisations rapports",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRY_ADJUSTMENTS_CREATE",
+    "group": "Régularisations rapports",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRY_ADJUSTMENTS_UPDATE",
+    "group": "Régularisations rapports",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_ENTRY_ADJUSTMENTS_DELETE",
+    "group": "Régularisations rapports",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  },
+  {
+    "code": "DAILY_FEED_CONSUMPTION_READ",
+    "group": "Consommations aliments",
+    "action": "Consulter",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_FEED_CONSUMPTION_CREATE",
+    "group": "Consommations aliments",
+    "action": "Créer",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_FEED_CONSUMPTION_UPDATE",
+    "group": "Consommations aliments",
+    "action": "Modifier",
+    "roles": [
+      "ADMIN",
+      "FERMIER",
+      "VETERINAIRE"
+    ]
+  },
+  {
+    "code": "DAILY_FEED_CONSUMPTION_DELETE",
+    "group": "Consommations aliments",
+    "action": "Supprimer",
+    "roles": [
+      "ADMIN"
+    ]
+  }
+]

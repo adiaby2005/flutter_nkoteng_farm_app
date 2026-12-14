@@ -245,7 +245,7 @@ exports.getUserStats = functions.https.onCall(async (data, context) => {
     .doc(callerUid)
     .get();
 
-  if (!callerDoc.exists || callerDoc.data()?.active !== true || callerDoc.data()?.role !== 'ADMIN') {
+  if (!callerDoc.exists || !require('./access_guard').isAdmin(callerDoc.data(), context)) {
     throw new functions.https.HttpsError(
       'permission-denied',
       'Accès réservé aux administrateurs'
@@ -317,3 +317,14 @@ exports.nkCreateUser = functions.https.onCall((data, context) => accountHandlers
 exports.nkUpdateUser = functions.https.onCall((data, context) => accountHandlers().edit(data, context));
 exports.nkSetUserActive = functions.https.onCall((data, context) => accountHandlers().setActive(data, context));
 exports.nkDeleteUser = functions.https.onCall((data, context) => accountHandlers().remove(data, context));
+
+function profileHandlers() {
+  return require('./permission_profiles')({db, HttpsError: functions.https.HttpsError, timestamp: () => admin.firestore.FieldValue.serverTimestamp(), farmId:FARM_ID});
+}
+exports.nkListPermissionProfiles = functions.https.onCall((d,c)=>profileHandlers().list(d,c));
+exports.nkSavePermissionProfile = functions.https.onCall((d,c)=>profileHandlers().save(d,c));
+exports.nkAssignPermissionProfile = functions.https.onCall((d,c)=>profileHandlers().assign(d,c));
+exports.nkCompletePasswordChange = functions.https.onCall((d,c)=>require('./password_change')({db,auth:()=>admin.auth(),HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));
+
+// NK02B.3 — réinitialisation administrative sécurisée.
+exports.nkResetUserPassword = functions.https.onCall((d,c)=>require('./password_reset')({db,auth:()=>admin.auth(),HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));

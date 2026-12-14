@@ -1,5 +1,6 @@
 'use strict';
 const {randomBytes} = require('node:crypto');
+const {isAdmin} = require('./access_guard');
 
 // NK02B.1: legacy roles retained until granular profiles are introduced.
 module.exports = function accountAdmin({db, auth, HttpsError, timestamp, farmId}) {
@@ -10,9 +11,9 @@ module.exports = function accountAdmin({db, auth, HttpsError, timestamp, farmId}
     if (!context || !context.auth || !context.auth.uid) fail('unauthenticated', 'Connexion obligatoire.');
     return context.auth.uid;
   }
-  function adminCheck(snap) {
+  function adminCheck(snap, context) {
     const p = snap.exists && snap.data();
-    if (!p || p.role !== 'ADMIN' || p.active !== true || p.deletedAt) fail('permission-denied', 'Administrateur actif requis.');
+    if (!isAdmin(p, context)) fail('permission-denied', 'Administrateur actif requis.');
   }
   function str(value, max, label) {
     if (typeof value !== 'string' || !value.trim() || value.trim().length > max) fail('invalid-argument', label + ' invalide.');
@@ -35,10 +36,11 @@ module.exports = function accountAdmin({db, auth, HttpsError, timestamp, farmId}
     const patch = kind === 'edit' ? fields(data) : {};
     if (kind === 'status' && typeof data.active !== 'boolean') fail('invalid-argument', 'Statut invalide.');
     return db.runTransaction(async tx => {
-      adminCheck(await tx.get(users.doc(uid)));
+      adminCheck(await tx.get(users.doc(uid)), context);
       const snap = await tx.get(ref);
       if (!snap.exists) fail('not-found', 'Profil introuvable.');
       const old = snap.data();
+      if (kind === 'edit' && old.permissionProfileId != null && patch.role !== old.role) fail('failed-precondition', 'Retirez explicitement le profil avant de changer le rôle.');
       if (old.deletedAt) fail('failed-precondition', 'Compte supprimé logiquement.');
       // No change to email/UID; do not implicitly reactivate deleted users.
       if (kind === 'status') {
@@ -58,14 +60,17 @@ module.exports = function accountAdmin({db, auth, HttpsError, timestamp, farmId}
   return {
     async create(data, context) {
       const uid = actor(context);
-      adminCheck(await users.doc(uid).get());
+      adminCheck(await users.doc(uid).get(), context);
       const p = fields(data);
       const email = str(data?.email, 254, 'Adresse e-mail').toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('invalid-argument', 'Adresse e-mail invalide.');
+      const mode = data.initialPasswordMode ?? 'email';
+      if (!['email','temporary'].includes(mode)) fail('invalid-argument','Mode de mot de passe invalide.');
+      const initialPassword = 'NkTemp_' + randomBytes(24).toString('base64url');
       let account;
       try {
-        // Password unknown to both administrator and operator. Initial access via reset e-mail.
-        account = await auth().createUser({email, displayName:p.displayName, password:randomBytes(32).toString('base64url'), emailVerified:false});
+        // The email mode does not return the password; temporary mode returns it once.
+        account = await auth().createUser({email, displayName:p.displayName, password:initialPassword, emailVerified:false});
       } catch (e) {
         if (e.code === 'auth/email-already-exists') fail('already-exists', 'Adresse déjà utilisée. Vérifiez la liste des comptes ou la console Firebase Auth.');
         if (e.code === 'auth/invalid-email') fail('invalid-argument', 'Adresse e-mail invalide.');
@@ -73,17 +78,17 @@ module.exports = function accountAdmin({db, auth, HttpsError, timestamp, farmId}
       }
       try {
         await db.runTransaction(async tx => {
-          adminCheck(await tx.get(users.doc(uid)));
+          adminCheck(await tx.get(users.doc(uid)), context);
           const ref = users.doc(account.uid);
           const snap = await tx.get(ref);
           if (snap.exists) fail('already-exists', 'Profil déjà existant.');
-          tx.create(ref, {...p, email, uid:account.uid, farmId, active:true, createdAt:timestamp(), createdBy:uid, updatedAt:timestamp(), updatedBy:uid});
+          tx.create(ref, {...p, email, uid:account.uid, farmId, active:true, ...(mode === 'temporary' ? {passwordChangeRequired:true} : {}), createdAt:timestamp(), createdBy:uid, updatedAt:timestamp(), updatedBy:uid});
         });
       } catch (e) {
         // Never delete an account after an ambiguous commit. An orphan Auth account has no access.
         fail('failed-precondition', 'Création du profil non confirmée. Vérifiez le compte dans Firebase Auth et la liste avant toute nouvelle tentative.');
       }
-      return {ok:true, uid:account.uid, email};
+      return {ok:true, uid:account.uid, email, ...(mode === 'temporary' ? {temporaryPassword:initialPassword} : {})};
     },
     edit: (data, context) => mutate(data, context, 'edit'),
     setActive: (data, context) => mutate(data, context, 'status'),

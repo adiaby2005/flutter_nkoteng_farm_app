@@ -19,6 +19,7 @@ function load(profile) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'), {
     exports, console: {log() {}, error() {}},
     require: name => {
+      if (name === './access_guard') return require('../access_guard');
       if (name === 'firebase-functions/v1') return functions;
       if (name === 'firebase-admin') return {initializeApp() {}, firestore: () => db};
       throw Error('Unexpected dependency ' + name);

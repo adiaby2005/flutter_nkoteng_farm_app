@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import 'admin_users_screen.dart';
+import 'permission_profiles_screen.dart';
 import 'buildings_screen.dart';
 import 'clients_screen.dart';
 import 'depots_screen.dart';
@@ -180,6 +181,13 @@ class HomeScreen extends StatelessWidget {
           onTap: () => _go(context, const AdminUsersScreen()),
         ),
 
+      if (profile.isAdmin)
+        _MenuItem(
+          title: 'Admin - Profils et permissions',
+          subtitle: 'Habilitations et affectations',
+          icon: Icons.security,
+          onTap: () => _go(context, const PermissionProfilesScreen()),
+        ),
     ];
 
     return Scaffold(
