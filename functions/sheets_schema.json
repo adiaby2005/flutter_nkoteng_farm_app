@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "sheets": [
+    {
+      "name": "Rapport Journalier",
+      "headers": [
+        "Date",
+        "Souche",
+        "Âge (jour)",
+        "Âge (semaine)",
+        "Effectif Total",
+        "Effectif P1",
+        "Effectif P2",
+        "Effectif Bâtiment PT",
+        "Mortalité P1",
+        "Mortalité P2",
+        "Mortalité Bâtiment PT",
+        "Total Mortalité",
+        "Aliment P1 (sacs)",
+        "Aliment P2 (sacs)",
+        "Aliment Bâtiment PT (sacs)",
+        "Total Aliment (sacs)",
+        "Eau P1 (L)",
+        "Eau P2 (L)",
+        "Eau Bâtiment PT (L)",
+        "Total Eau (L)",
+        "Stock Aliment (sacs)",
+        "Ponte P1 (alv)",
+        "Ponte P1 (œufs)",
+        "Ponte P2 (alv)",
+        "Ponte P2 (œufs)",
+        "Bâtiment PT (alv)",
+        "Ponte Bâtiment PT (œufs)",
+        "Total Ponte (Alv)",
+        "Total Ponte (Oeufs)",
+        "% Ponte",
+        "Sortie (Alvéoles)",
+        "Stock Magasin (alv)",
+        "Stock Magasin (œufs)",
+        "Calibrage Petits (alv)",
+        "Calibrage Petits (œufs)",
+        "Calibrage Moyens (alv)",
+        "Calibrage Moyens (œufs)",
+        "Calibrage Gros (alv)",
+        "Calibrage Gros (œufs)",
+        "Calibrage Super Gros (alv)",
+        "Calibrage Super Gros (oeufs)",
+        "P1 Cassés (oeufs)",
+        "P2 Cassés (œufs)",
+        "Bâtiment PT cassés (oeufs)",
+        "Observations",
+        "Besoins"
+      ]
+    },
+    {
+      "name": "Suivi des Stocks Aliments",
+      "headers": [
+        "Date",
+        "Entrée Aliment (sacs)",
+        "Stock Final Aliment (sacs)",
+        "Type Aliment",
+        "Fournisseur",
+        "Prix Total"
+      ]
+    },
+    {
+      "name": "Suivi des Stocks Oeufs",
+      "headers": [
+        "Date",
+        "Sortie cartons Œufs petit",
+        "Sortie alvéoles petit",
+        "Sortie carton Œufs moyen",
+        "Sortie alvéoles moyen",
+        "Sortie carton Œufs Gros",
+        "Sortie alvéoles gros",
+        "Carton Super Gros",
+        "Alvéoles Super Gros",
+        "Sortie Alvéole Œufs Cassés",
+        "Stock Final Œufs (cartons)",
+        "Sortie Final Œufs (Alvéoles)",
+        "Lieu de Livraison"
+      ]
+    },
+    {
+      "name": "Vaccins & Traitements",
+      "headers": [
+        "Date",
+        "Vaccin/Produit",
+        "Quantité",
+        "Observation"
+      ]
+    },
+    {
+      "name": "Ventes & Recettes",
+      "headers": [
+        null,
+        "Nombre Cartons P Vendus",
+        "P.U Carton P ",
+        "Nombre Cartons M Vendus",
+        "P.U Carton M",
+        "Nombre Cartons G Vendus",
+        "P.U Carton G",
+        "Nombre Cartons Super G Vendus",
+        "P.U Carton Super Gros",
+        "Alvéoles Cassées vendu",
+        "P.U Alvéole Casses",
+        "Montant Total Vendu",
+        "Montant Encaissé",
+        "Observation",
+        "total vendus",
+        "Total encaissé",
+        "Ecart",
+        null,
+        null
+      ]
+    },
+    {
+      "name": "Dépenses",
+      "headers": [
+        "Date",
+        "Motif",
+        "Montant",
+        "Mode de paiement",
+        "Bénéficiaire",
+        "Effectué par"
+      ]
+    }
+  ]
+}

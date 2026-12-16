@@ -11,6 +11,7 @@ module.exports=opts=>{
  const {db,nowMs=()=>Date.now()}=opts;
  const core=createCore(opts),{farm,ref,users,fail,uid,id,str,integer,required,authorize,timestamp}=core;
  const inv=createInventory(core);
+ const central=opts.centralEggStock===true;
  const requireCommercialSetup=opts.requireCommercialSetup===true;
  const qty=(v,label)=>integer(v,label,0,100000000);
  const obj=(v,keys,label,parse)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))fail('invalid-argument',label+' invalide.');return Object.fromEntries(keys.map(k=>[k,parse(v[k]??0,label+' '+k)]));};
@@ -52,16 +53,22 @@ module.exports=opts=>{
     required(await tx.get(ref('wholesale_opening_balances',depotId)),'Solde d’ouverture (y compris zéro)');
     if(p.date<v.value.openingDate)fail('invalid-argument','Expédition antérieure à l’ouverture du dépôt.');
    }
+   const syncPhase=opts.sheetsEventCapture===true?(await tx.get(ref('commercial_cutover','current'))).data():null;
+   const now=timestamp(),estimatedAmount=amount(q,pricePerTray),deductions=new Map();
+   if(central){if(profile.role!=='ADMIN')fail('permission-denied','Expédition du magasin central réservée à l’administrateur jusqu’à définition du périmètre magasin.');const write=await require('./central_egg_stock')(opts).prepareDelta(tx,{delta:Object.fromEntries(ALL.map(g=>[g,-q[g]])),date:p.date,type:'WHOLESALE_DISPATCH',actor,key});write();}
+   else {
    // Les documents BUILDING_* sont la source de vérité, jamais FARM_GLOBAL.
    const query=farm.collection('stocks_eggs').where(opts.documentId(),'>=','BUILDING_').where(opts.documentId(),'<=','BUILDING_\uf8ff');
    const rows=(await tx.get(query)).docs.map(s=>({id:s.id.slice(9),ref:s.ref,q:stock(s.data())}));
    const selected=rows.filter(r=>profile.role==='ADMIN'||profile.buildingScopeIds==null||Array.isArray(profile.buildingScopeIds)&&profile.buildingScopeIds.includes(r.id));
    await authorize(tx,c,permission,selected.map(r=>r.id),[depotId]);
-   const deductions=new Map();
+
    for(const g of ALL){let remaining=q[g];for(const row of [...selected].sort((a,b)=>b.q[g]-a.q[g]||a.id.localeCompare(b.id))){const n=Math.min(row.q[g],remaining);if(!n)continue;row.q[g]-=n;remaining-=n;if(!deductions.has(row.id))deductions.set(row.id,{});deductions.get(row.id)[g]=n;}if(remaining)fail('failed-precondition','Stock insuffisant : '+g);}
-   const now=timestamp(),estimatedAmount=amount(q,pricePerTray);
+
    for(const row of selected)if(deductions.has(row.id))tx.update(row.ref,stockPatch(row.q,now));
-   tx.create(ref('egg_movements',key),{type:'TRANSFER_FARM_TO_DEPOT',status:'PENDING_RECEIPT',received:false,farmId:opts.farmId,createdAt:now,sentAt:now,date:p.date,regularizationReason:p.regularizationReason,from:{kind:'FARM',id:opts.farmId,name:'Ferme'},to:{kind:'DEPOT',id:depotId,name:depot.name??depotId},goodByGrade,goodTotalEggs:sum(Object.values(goodByGrade)),brokenOut,deductionsByBuilding:Object.fromEntries(deductions),wholesaleVersion:1,createdBy:actor});
+   }
+   tx.create(ref('egg_movements',key),{type:'TRANSFER_FARM_TO_DEPOT',status:'PENDING_RECEIPT',received:false,farmId:opts.farmId,createdAt:now,sentAt:now,date:p.date,regularizationReason:p.regularizationReason,from:{kind:'FARM',id:opts.farmId,name:'Ferme'},to:{kind:'DEPOT',id:depotId,name:depot.name??depotId},goodByGrade,goodTotalEggs:sum(Object.values(goodByGrade)),brokenOut,deductionsByBuilding:Object.fromEntries(deductions),...(central?{stockSource:'CENTRAL_V1'}:{}),wholesaleVersion:1,createdBy:actor});
+   if(opts.sheetsEventCapture===true)require('./sheets_event_capture').dispatch(opts,tx,syncPhase,{key,date:p.date,quantities:q,destination:depot.name??depotId});
    tx.create(ref('wholesale_deliveries',key),{transferId:key,depotId,date:p.date,regularizationReason:p.regularizationReason,quantities:q,pricePerTray,estimatedAmount,...(requireCommercialSetup?{tariffRevision:p.tariffRevision}:{}),logisticStatus:'PENDING_RECEIPT',financialStatus:'NOT_INVOICED',createdAt:now,createdBy:actor});
    return {transferId:key,estimatedAmount};
   });
@@ -92,6 +99,7 @@ module.exports=opts=>{
    if(state.value&&p.date<state.value.openingDate)fail('invalid-argument','Réception antérieure à l’ouverture.');
    if(!ss.exists)await authorize(tx,c,['STOCKS_EGGS_CREATE'],[],[depotId]);
    const next={...Object.fromEntries(GRADES.map(g=>[g,qty(current[g]+receivedByGrade[g],g)])),BROKEN:qty(current.BROKEN+receivedBroken,'Casses')};
+   const syncPhase=opts.sheetsEventCapture===true?(await tx.get(ref('commercial_cutover','current'))).data():null;
    const now=timestamp(),financialStatus=total===0?'PAID':'UNPAID';
    let valuation={};
    if(state.value){
@@ -103,6 +111,7 @@ module.exports=opts=>{
    }else tx.set(sr,{...stockPatch(next,now),depotId,source:'wholesale_receipt'},{merge:true});
    tx.update(mr,{status:'RECEIVED',received:true,receivedAt:now,receiptDate:p.date,receivedByGrade,receivedGoodTotalEggs:sum(Object.values(receivedByGrade)),receivedBrokenTotalEggs:receivedBroken,lossesByGrade:Object.fromEntries(GRADES.map(g=>[g,missingByGrade[g]+damagedByGrade[g]])),brokenLoss:missingBroken,damagedByGrade,missingByGrade,responsibility,updatedAt:now});
    tx.update(dr,{logisticStatus:discrepancies?'RECEIVED_WITH_DISCREPANCIES':'RECEIVED',financialStatus,receiptDate:p.date,receiptRegularizationReason:p.regularizationReason,receivedByGrade,damagedByGrade,missingByGrade,receivedOriginalBroken,missingBroken,receivedBroken,responsibility,note,invoiceAmount:total,...valuation,adjustmentAmount:delivery.estimatedAmount-total,paidAmount:0,balanceDue:total,receivedAt:now,receivedBy:actor,updatedAt:now});
+   if(opts.sheetsEventCapture===true&&total>0)require('./sheets_event_capture').invoice(opts,tx,syncPhase,{key:transferId,date:p.date,quantities:responsibility==='DEPOT'?delivery.quantities:{...receivedByGrade,BROKEN:receivedBroken},pricePerTray:pp,amount:total,note:'Facture '+transferId,discrepancies});
    return {transferId,invoiceAmount:total,balanceDue:total,financialStatus};
   });
  }
@@ -117,6 +126,8 @@ module.exports=opts=>{
    if(p.date<v.receiptDate)fail('invalid-argument','Règlement antérieur à la réception.');
    if(paidAmount>v.balanceDue)fail('failed-precondition','Montant supérieur au solde dû.');
    const balanceDue=v.balanceDue-paidAmount,financialStatus=balanceDue?'PARTIAL':'PAID',now=timestamp();
+   const postCash=opts.integratedTreasury===true?await require('./treasury_core')(opts).prepareWholesale(tx,{actor,key,p}):null;
+   if(postCash)postCash();
    tx.update(r,{paidAmount:v.paidAmount+paidAmount,balanceDue,financialStatus,updatedAt:now});
    tx.create(ref('wholesale_payments',key),{transferId,depotId,amount:paidAmount,method,reference:p.reference,date:p.date,regularizationReason:p.regularizationReason,createdAt:now,createdBy:actor});
    return {paymentId:key,transferId,balanceDue,financialStatus};

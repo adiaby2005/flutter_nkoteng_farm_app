@@ -40,7 +40,7 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
   @override void initState(){super.initState();_refresh();}
   Future<void> _refresh() async {
     if(!mounted)return;
-    setState((){_loading=true;_error=null;});
+    setState((){_loading=true;_error=null;_state=null;_wholesaleTariff=null;});
     try{
       final rows=<Map<String,dynamic>>[]; String? cursor;
       do{final result=await BusinessApi.call('nkCommercialListDepots',{'limit':100,'after':cursor});rows.addAll(_rows(result['rows']));cursor=result['next'] as String?;}while(cursor!=null);
@@ -52,7 +52,7 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
       if(!_distributor)gross=_map((await BusinessApi.call('nkGetWholesaleTariff',{}))['tariff']);
       if(!mounted)return;
       setState((){_depots=rows;_depotId=selected;_state=state;_wholesaleTariff=gross;});
-    }catch(e){if(mounted)setState(()=>_error=e.toString());}
+    }catch(e){if(mounted)setState((){_error=e.toString();_depots=[];_depotId=null;});}
     finally{if(mounted)setState(()=>_loading=false);}
   }
   Future<void> _choose(String? id)async{if(id==null)return;setState((){_depotId=id;_state=null;});await _refresh();}
@@ -82,12 +82,6 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
     final current=wholesale?_wholesaleTariff??{}:_map(_state?['tariff']);
     await _form(wholesale?'Tarifs de gros':'Tarifs de détail',_gradeFields('p_','Prix par alvéole (FCFA)',initial:_map(current['prices'])),wholesale?'nkSaveWholesaleTariff':'nkSaveRetailTariff',(v)=>{if(!wholesale)'depotId':_depotId,'prices':_vector(v,'p_'),'expectedRevision':current['revision']??0});
   }
-  Future<void> _opening()async=>_form('Inventaire d’ouverture',[
-    ..._gradeFields('q_','Nombre d’œufs constaté',initial:_map(_state?['quantities'])),..._gradeFields('c_','Valeur totale du calibre (FCFA)'),const _Field('note','Justificatif du rapprochement'),..._dateFields(),
-  ],'nkOpenDepotInventory',(v)=>{'depotId':_depotId,'quantities':_vector(v,'q_'),'costs':_vector(v,'c_'),'note':v['note'],..._date(v)});
-  Future<void> _openingDebt()async=>_form('Solde de gros à l’ouverture',[
-    const _Field('balance','Dette rapprochée (FCFA, zéro admis)','0'),const _Field('note','Justificatif du rapprochement'),_Field('date','Date effective (AAAA-MM-JJ)',(_state?['openingDate']??_day()).toString()),const _Field('reason','Motif si saisie rétroactive'),
-  ],'nkOpenWholesaleBalance',(v)=>{'depotId':_depotId,'balance':_int(v['balance'],'Solde'),'note':v['note'],..._date(v)});
   Future<void> _dispatch()async{
     final t=_wholesaleTariff??{};if(t['revision']==null){_message('Tarif de gros à configurer.');return;}
     final p=_map(t['prices']);await _form('Expédier au prix de gros',[
@@ -104,10 +98,11 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
     _Field('name','Nom du client',(row?['name']??'').toString()),_Field('phone','Téléphone',(row?['phone']??'').toString()),
   ],'nkSaveRetailCustomer',(v)=>{'depotId':_depotId,'customerId':row?['id'],'expectedRevision':row?['revision']??0,'name':v['name'],'phone':v['phone']});
   Future<void> _sale()async{
+    final selectedDepot=_depotId;
     try{final t=_map(_state?['tariff']);if(t['revision']==null){_message('Tarif de détail à configurer.');return;}final p=_map(t['prices']);
       final customers=<String,String>{'':'Client anonyme (comptant seulement)'};String? cursor;
-      do{final page=await BusinessApi.call('nkCommercialList',{'depotId':_depotId,'kind':'customers','limit':100,'after':cursor});for(final r in _rows(page['rows'])){if(r['active']==true)customers[r['id'] as String]=(r['name']??r['id']).toString();}cursor=page['next'] as String?;}while(cursor!=null);
-      if(!mounted)return;
+      do{final page=await BusinessApi.call('nkCommercialList',{'depotId':selectedDepot,'kind':'customers','limit':100,'after':cursor});for(final r in _rows(page['rows'])){if(r['active']==true)customers[r['id'] as String]=(r['name']??r['id']).toString();}cursor=page['next'] as String?;}while(cursor!=null);
+      if(!mounted||_depotId!=selectedDepot)return;
       await _form('Nouvelle vente au détail',[
         _Field('customer','Client','',customers),..._grades.map((g)=>_Field('q_$g','Nombre d’œufs ${_gradeLabels[g]} — ${p[g]} F / alvéole','0')),..._paymentFields(),..._dateFields(),
       ],'nkSellRetail',(v)=>{'depotId':_depotId,'customerId':v['customer']==''?null:v['customer'],'quantities':_vector(v,'q_'),'tariffRevision':t['revision'],'payment':_payment(v),..._date(v)});
@@ -118,9 +113,10 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
   ],'nkAdjustDepotInventory',(v)=>{'depotId':_depotId,'delta':_vector(v,'d_'),'addedCosts':_admin?_vector(v,'c_'):<String,int>{},'note':v['note'],..._date(v)});
   void _message(String text){if(mounted)setState(()=>_error=text);}
   Future<void> _listing(String kind,String title)async{
-    try{final rows=<Map<String,dynamic>>[];String? cursor;do{final page=await BusinessApi.call('nkCommercialList',{'depotId':_depotId,'kind':kind,'limit':100,'after':cursor});rows.addAll(_rows(page['rows']));cursor=page['next'] as String?;}while(cursor!=null);if(!mounted)return;
+    final selectedDepot=_depotId;
+    try{final rows=<Map<String,dynamic>>[];String? cursor;do{final page=await BusinessApi.call('nkCommercialList',{'depotId':selectedDepot,'kind':kind,'limit':100,'after':cursor});rows.addAll(_rows(page['rows']));cursor=page['next'] as String?;}while(cursor!=null);if(!mounted||_depotId!=selectedDepot)return;
       final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:SizedBox(width:480,child:rows.isEmpty?const Text('Aucune opération'):ListView(shrinkWrap:true,children:[for(final r in rows)ListTile(title:Text((r['name']??r['customerName']??r['type']??r['id']).toString()),subtitle:Text('${r['date']??''} ${r['logisticStatus']??''}\n${r['invoiceAmount']!=null||r['total']!=null?'Total : ${_money(r['invoiceAmount']??r['total'])} · Reste : ${_money(r['balanceDue'])}':r['amount']!=null?_money(r['amount']):r['phone']??''}'),onTap:()=>Navigator.pop(ctx,r))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fermer'))]));
-      if(!mounted||selected==null)return;
+      if(!mounted||selected==null||_depotId!=selectedDepot)return;
       if(kind=='customers') {
         await _customer(selected);
       } else if(kind=='deliveries'&&selected['logisticStatus']=='PENDING_RECEIPT') {
@@ -136,12 +132,10 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
   @override Widget build(BuildContext context){final q=_map(_state?['quantities']),costs=_map(_state?['costs']);return Scaffold(appBar:AppBar(title:const Text('Commerce — Ferme et distributeurs'),actions:[IconButton(onPressed:_loading?null:_refresh,icon:const Icon(Icons.refresh))]),body:_loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(12),children:[
     if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
     if(_depots.isEmpty)const Text('Aucun distributeur accessible.'),
-    if(_depots.isNotEmpty)DropdownButtonFormField<String>(isExpanded:true,initialValue:_depotId,decoration:const InputDecoration(labelText:'Distributeur'),items:_depots.map((d)=>DropdownMenuItem(value:d['id'] as String,child:Text(d['name'].toString()))).toList(),onChanged:_choose),
+    if(_depots.isNotEmpty)DropdownButtonFormField<String>(isExpanded:true,key:ValueKey(_depotId),initialValue:_depotId,decoration:const InputDecoration(labelText:'Distributeur'),items:_depots.map((d)=>DropdownMenuItem(value:d['id'] as String,child:Text(d['name'].toString()))).toList(),onChanged:_choose),
     if(_state!=null)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(_state?['openingDate']==null?'Inventaire non ouvert':'Inventaire ouvert le ${_state?['openingDate']}'),for(final g in _grades)Text('${_gradeLabels[g]} : ${q[g]??0} œufs${costs.isNotEmpty?' — ${_money(costs[g])}':''}')])),),
     if(_admin)_action('Tarifs de gros',Icons.price_change,()=>_tariff(true)),
     if(_depotId!=null)...[
-      if(_admin)_action('Inventaire d’ouverture',Icons.inventory, _opening),
-      if(_admin)_action('Solde d’ouverture de gros',Icons.account_balance_wallet,_openingDebt),
       if(!_distributor)_action('Expédier vers le distributeur',Icons.local_shipping,_dispatch),
       if(_admin||_distributor)_action('Livraisons et réceptions',Icons.receipt_long,()=>_listing('deliveries','Livraisons de gros')),
       if(_admin||_distributor)_action('Règlements à la ferme',Icons.payments,()=>_listing('wholesalePayments','Règlements de gros')),

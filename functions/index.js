@@ -20,80 +20,23 @@ exports.syncFarmGlobalOnBuildingUpdate = functions.firestore
             return null;
         }
 
-        console.log(`🔄 [${new Date().toISOString()}] Déclencheur: ${documentId} modifié`);
-
-        // Petite pause pour laisser le temps à d'autres modifications d'arriver
-        await new Promise(resolve => setTimeout(resolve, 2000));
-
-        try {
-            // Récupérer TOUS les documents BUILDING_
-            const buildingsSnapshot = await admin.firestore()
-                .collection('farms')
-                .doc(farmId)
-                .collection('stocks_eggs')
-                .where(admin.firestore.FieldPath.documentId(), '>=', 'BUILDING_')
-                .where(admin.firestore.FieldPath.documentId(), '<=', 'BUILDING_\uf8ff')
-                .get();
-
-            console.log(`📊 Bâtiments trouvés: ${buildingsSnapshot.size}`);
-
-            // Initialiser les totaux
-            const totalByGrade = {
-                SMALL: 0,
-                MEDIUM: 0,
-                LARGE: 0,
-                XL: 0
-            };
-            let totalBroken = 0;
-
-            // Parcourir tous les bâtiments
-            for (const doc of buildingsSnapshot.docs) {
-                const data = doc.data();
-                const eggsByGrade = data.eggsByGrade || {};
-
-                totalByGrade.SMALL += eggsByGrade.SMALL || 0;
-                totalByGrade.MEDIUM += eggsByGrade.MEDIUM || 0;
-                totalByGrade.LARGE += eggsByGrade.LARGE || 0;
-                totalByGrade.XL += eggsByGrade.XL || 0;
-                totalBroken += data.brokenTotalEggs || 0;
+        // La lecture du verrou et l'écriture de l'agrégat sont atomiques.
+        return db.runTransaction(async tx => {
+            const farm = db.collection('farms').doc(farmId);
+            const marker = await tx.get(farm.collection('commercial_cutover').doc('current'));
+            if (marker.exists) return null;
+            const stocks = farm.collection('stocks_eggs');
+            const docs = await tx.get(stocks.where(admin.firestore.FieldPath.documentId(), '>=', 'BUILDING_').where(admin.firestore.FieldPath.documentId(), '<=', 'BUILDING_\uf8ff'));
+            const eggsByGrade = {SMALL:0,MEDIUM:0,LARGE:0,XL:0};
+            let brokenTotalEggs = 0;
+            for (const doc of docs.docs) {
+                const d = doc.data();
+                for (const g of Object.keys(eggsByGrade)) eggsByGrade[g] += d.eggsByGrade?.[g] || 0;
+                brokenTotalEggs += d.brokenTotalEggs || 0;
             }
-
-            // Calculer le total
-            const totalGood = totalByGrade.SMALL + totalByGrade.MEDIUM +
-                              totalByGrade.LARGE + totalByGrade.XL;
-
-            console.log(`📊 Totaux calculés:`);
-            console.log(`   - SMALL: ${totalByGrade.SMALL}`);
-            console.log(`   - MEDIUM: ${totalByGrade.MEDIUM}`);
-            console.log(`   - LARGE: ${totalByGrade.LARGE}`);
-            console.log(`   - XL: ${totalByGrade.XL}`);
-            console.log(`   - Total œufs: ${totalGood}`);
-            console.log(`   - Total casses: ${totalBroken}`);
-
-            // Mettre à jour FARM_GLOBAL
-            const farmGlobalRef = admin.firestore()
-                .collection('farms')
-                .doc(farmId)
-                .collection('stocks_eggs')
-                .doc('FARM_GLOBAL');
-
-            await farmGlobalRef.set({
-                eggsByGrade: totalByGrade,
-                goodTotalEggs: totalGood,
-                brokenTotalEggs: totalBroken,
-                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-                lastSync: admin.firestore.FieldValue.serverTimestamp(),
-                source: 'cloud_function',
-                buildingsCount: buildingsSnapshot.size
-            }, { merge: true });
-
-            console.log(`✅ FARM_GLOBAL synchronisé: ${totalGood} œufs, ${totalBroken} casses`);
+            tx.set(stocks.doc('FARM_GLOBAL'), {eggsByGrade,goodTotalEggs:Object.values(eggsByGrade).reduce((a,b)=>a+b,0),brokenTotalEggs,updatedAt:admin.firestore.FieldValue.serverTimestamp(),lastSync:admin.firestore.FieldValue.serverTimestamp(),source:'cloud_function',buildingsCount:docs.size},{merge:true});
             return null;
-
-        } catch (error) {
-            console.error(`❌ Erreur synchronisation stock:`, error);
-            return null;
-        }
+        });
     });
 
 // ============================================
@@ -330,19 +273,114 @@ exports.nkCompletePasswordChange = functions.https.onCall((d,c)=>require('./pass
 exports.nkResetUserPassword = functions.https.onCall((d,c)=>require('./password_reset')({db,auth:()=>admin.auth(),HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));
 
 // NK03B / NK04 / NK05A — premières opérations métier côté serveur.
-const buildingHandlers=()=>require('./building_subjects')({db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
+const buildingHandlers=(guarded=true)=>require('./building_subjects')({db:guarded?trainingOptions().db:db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
 exports.nkSaveBuilding=functions.https.onCall((d,c)=>buildingHandlers().saveBuilding(d,c));
 exports.nkEnterSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().entry(d,c));
 exports.nkOutSubjects=functions.https.onCall((d,c)=>buildingHandlers().out(d,c));
 exports.nkTransferSubjects=functions.https.onCall((d,c)=>buildingHandlers().transfer(d,c));
-exports.nkAssignBusinessScopes=functions.https.onCall((d,c)=>buildingHandlers().assignScopes(d,c));
+exports.nkAssignBusinessScopes=functions.https.onCall((d,c)=>buildingHandlers(false).assignScopes(d,c));
 
 exports.nkEditActiveSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().editLot(d,c));
 
 // NK05B / NK06A / NK07A / NK08A — clôture, achats et rapport transactionnel.
-const dailyHandlers=()=>require('./daily_business')({db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
+const dailyHandlers=()=>require('./daily_business')({db:trainingOptions().db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
 exports.nkSaveDailyReport=functions.https.onCall((d,c)=>dailyHandlers().save(d,c));
 exports.nkAddPurchase=functions.https.onCall((d,c)=>dailyHandlers().purchase(d,c));
 exports.nkCloseSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().closeLot(d,c));
 exports.nkSaveItem=functions.https.onCall((d,c)=>dailyHandlers().saveItem(d,c));
 exports.nkAdjustItemStock=functions.https.onCall((d,c)=>dailyHandlers().adjustItem(d,c));
+
+// NK09C.1 : diagnostic historique seulement. Aucun endpoint d'écriture activé.
+exports.nkCommercialPreflight=functions.https.onCall((d,c)=>require('./commercial_preflight')({db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>admin.firestore.FieldPath.documentId()})(d,c));
+
+// NK08C.1 — Référentiel de zones logiques. Aucun mouvement de stock.
+const farmLayoutHandlers=(guarded=false)=>require('./farm_layout')({db:guarded?trainingOptions().db:db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>admin.firestore.FieldPath.documentId()});
+exports.nkFarmLayoutState=functions.https.onCall((d,c)=>farmLayoutHandlers().state(d,c));
+exports.nkSaveFarmLayout=functions.https.onCall((d,c)=>farmLayoutHandlers(true).save(d,c));
+
+// NK09C.2C.1 — ouverture seule. Aucun circuit d'exploitation activé.
+function cutoverOptions(){return {db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>admin.firestore.FieldPath.documentId()};}
+function trainingOptions(){const opts=cutoverOptions();return {...opts,db:require('./cutover_control').trainingDb(opts)};}
+const cutoverHandlers=()=>require('./cutover_control').create({...cutoverOptions(),enableTransitions:true,requireFinalChecks:true,requireTreasuryOpening:true,requireTreasuryObligations:true});
+exports.nkCutoverState=functions.https.onCall((d,c)=>cutoverHandlers().state(d,c));
+exports.nkFreezeFarmForOpening=functions.https.onCall((d,c)=>cutoverHandlers().freeze(d,c));
+exports.nkActivateFarm=functions.https.onCall((d,c)=>cutoverHandlers().activate(d,c));
+exports.nkTrainingBuildingsState=functions.https.onCall((d,c)=>require('./training_building_archive')(cutoverOptions()).state(d,c));
+exports.nkArchiveTrainingBuilding=functions.https.onCall((d,c)=>require('./training_building_archive')(cutoverOptions()).archive(d,c));
+exports.nkCentralEggStockState=functions.https.onCall((d,c)=>require('./central_egg_stock')(cutoverOptions()).state(d,c));
+exports.nkSaveCentralEggInventory=functions.https.onCall((d,c)=>{
+ if(d?.mode!=='OPENING')throw new functions.https.HttpsError('failed-precondition','Seule l’ouverture est autorisée durant la mise en service.');
+ const opts=cutoverOptions();return require('./central_egg_stock')({...opts,db:require('./cutover_control').openingDb(opts,d.date)}).save(d,c);
+});
+exports.nkFarmRealOpeningState=functions.https.onCall((d,c)=>require('./farm_real_opening_api')(cutoverOptions()).nkFarmRealOpeningState(d,c));
+exports.nkSaveFarmRealOpening=functions.https.onCall((d,c)=>require('./farm_real_opening_api')(cutoverOptions()).nkSaveFarmRealOpening(d,c));
+exports.nkDepotOpeningState=functions.https.onCall((d,c)=>require('./depot_opening_api')(cutoverOptions()).nkDepotOpeningState(d,c));
+exports.nkReconcileDepotOpening=functions.https.onCall((d,c)=>require('./depot_opening_api')(cutoverOptions()).nkReconcileDepotOpening(d,c));
+
+// NK09C.2C.2 — routes réelles protégées ; aucun changement de phase déployable sans autorisation distincte.
+const liveCall=(name)=>(d,c)=>require('./live_operations').invoke({...cutoverOptions(),integratedTreasury:true},name,d,c);
+exports.nkCommercialListDepots=functions.https.onCall(liveCall('nkCommercialListDepots'));
+exports.nkCommercialState=functions.https.onCall(liveCall('nkCommercialState'));
+exports.nkCommercialList=functions.https.onCall(liveCall('nkCommercialList'));
+exports.nkGetWholesaleTariff=functions.https.onCall(liveCall('nkGetWholesaleTariff'));
+exports.nkSaveWholesaleTariff=functions.https.onCall(liveCall('nkSaveWholesaleTariff'));
+exports.nkSaveRetailTariff=functions.https.onCall(liveCall('nkSaveRetailTariff'));
+exports.nkDispatchWholesale=functions.https.onCall(liveCall('nkDispatchWholesale'));
+exports.nkReceiveWholesale=functions.https.onCall(liveCall('nkReceiveWholesale'));
+exports.nkPayWholesale=functions.https.onCall(liveCall('nkPayWholesale'));
+exports.nkSaveRetailCustomer=functions.https.onCall(liveCall('nkSaveRetailCustomer'));
+exports.nkSellRetail=functions.https.onCall(liveCall('nkSellRetail'));
+exports.nkRecoverRetail=functions.https.onCall(liveCall('nkRecoverRetail'));
+exports.nkAdjustDepotInventory=functions.https.onCall(liveCall('nkAdjustDepotInventory'));
+exports.nkDailyWorkspaceState=functions.https.onCall(liveCall('nkDailyWorkspaceState'));
+exports.nkSaveZoneDailyReport=functions.https.onCall(liveCall('nkSaveZoneDailyReport'));
+exports.nkSaveDailyDeclaration=functions.https.onCall(liveCall('nkSaveDailyDeclaration'));
+exports.nkCountCentralEggStock=functions.https.onCall(liveCall('nkCountCentralEggStock'));
+exports.nkRecordCentralEggLoss=functions.https.onCall(liveCall('nkRecordCentralEggLoss'));
+exports.nkRealAddPurchase=functions.https.onCall(liveCall('nkRealAddPurchase'));
+exports.nkRealSaveItem=functions.https.onCall(liveCall('nkRealSaveItem'));
+exports.nkRealAdjustItemStock=functions.https.onCall(liveCall('nkRealAdjustItemStock'));
+exports.nkRealInputsState=functions.https.onCall(liveCall('nkRealInputsState'));
+
+// NK09C.2C.3A — routes réelles volailles, sans autoriser la bascule.
+const realSubjectHandlers=()=>require('./real_subjects')(cutoverOptions());
+exports.nkRealSubjectsState=functions.https.onCall((d,c)=>realSubjectHandlers().state(d,c));
+exports.nkRealSaveSubjectOperation=functions.https.onCall((d,c)=>realSubjectHandlers().save(d,c));
+
+exports.nkRealSubjectHistory=functions.https.onCall((d,c)=>realSubjectHandlers().history(d,c));
+
+// NK11B — trésorerie administrateur, validation serveur uniquement.
+const treasuryHandlers=()=>require('./treasury_workspace')(cutoverOptions());
+exports.nkTreasuryState=functions.https.onCall((d,c)=>treasuryHandlers().state(d,c));
+exports.nkOpenTreasury=functions.https.onCall((d,c)=>treasuryHandlers().open(d,c));
+exports.nkPostTreasury=functions.https.onCall((d,c)=>treasuryHandlers().post(d,c));
+
+// NK11B3: server-only financial extensions; deploy together after recipe.
+exports.nkOpenTreasuryObligations=functions.https.onCall((d,c)=>require('./treasury_extensions')(cutoverOptions()).open(d,c));
+exports.nkPostTreasuryExtension=functions.https.onCall((d,c)=>require('./treasury_extensions')(cutoverOptions()).post(d,c));
+exports.nkTreasuryPage=functions.https.onCall((d,c)=>require('./treasury_pages')(cutoverOptions()).page(d,c));
+
+// NK12B3D2 : lecture administrative seulement ; aucune tâche d'écriture activée.
+exports.nkSheetsSyncPage=functions.https.onCall((d,c)=>require('./sheets_supervision')(cutoverOptions()).page(d,c));
+
+// NK12B3D2B2 : diagnostic planifié de la copie, sans aucun accès Firestore ou écriture Sheets.
+// La variable NK_SHEETS_PROBE_ENABLED doit être explicitement configurée pour autoriser les lectures.
+exports.nkSheetsScheduledProbe=require('./sheets_technical_probe').scheduled(functions);
+
+// NK12B3D2B3B2 : recette du jeton éditeur, transport Sheets GET uniquement.
+exports.nkSheetsScheduledWriterProbe=require('./sheets_writer_probe').scheduled(functions);
+
+// NK12B3D2B3C1 : one manually approved synthetic receipt; private IAM HTTP only.
+exports.nkSheetsManualWriterTrial=require('./sheets_writer_trial').manual(functions);
+
+// Scheduled synthetic receipt trial: disabled by default; separate Firestore project only.
+exports.nkSheetsScheduledReceiptTrial=require('./sheets_scheduled_receipt_trial').scheduled(functions,admin);
+
+// NK12 final: historical archive and real-period analytics; no automatic business writes to Sheets.
+const archiveHandlers=()=>require('./historical_import_gateway')(cutoverOptions());
+exports.nkHistoricalArchiveState=functions.https.onCall((d,c)=>archiveHandlers().state(d,c));
+exports.nkHistoricalArchivePage=functions.https.onCall((d,c)=>archiveHandlers().page(d,c));
+exports.nkHistoricalArchiveStart=functions.https.onCall((d,c)=>archiveHandlers().start(d,c));
+exports.nkHistoricalArchiveBatch=functions.https.onCall((d,c)=>archiveHandlers().batch(d,c));
+exports.nkPeriodReport=functions.https.onCall((d,c)=>require('./nk12_reporting')(cutoverOptions()).report(d,c));
+exports.nkSheetsInspectSource=functions.https.onCall((d,c)=>require('./nk12_source_diagnostic')(cutoverOptions()).inspect(d,c));

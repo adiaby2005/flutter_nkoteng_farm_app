@@ -4,7 +4,7 @@
 const retail=require('./retail_business');
 const wholesale=require('./wholesale_business');
 module.exports=opts=>{
- const r=retail(opts),w=wholesale({...opts,requireCommercialSetup:true});
+ const r=retail(opts),w=wholesale({...opts,requireCommercialSetup:true,centralEggStock:true});
  return {
   nkCommercialListDepots:r.listDepots,
   nkCommercialState:r.state,

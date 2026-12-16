@@ -14,11 +14,16 @@ function load(profile) {
     auth: {user: () => ({onCreate: f => f, onDelete: f => f})},
     pubsub: {schedule: () => ({onRun: f => f})},
     https: {onCall: f => f, onRequest: f => f, HttpsError},
+    runWith: () => ({pubsub: {schedule: () => ({timeZone: () => ({onRun: f => f})})}, https: {onRequest: f => f}}),
   };
   const exports = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8'), {
     exports, console: {log() {}, error() {}},
     require: name => {
+      if (name === './sheets_technical_probe') return require('../sheets_technical_probe');
+      if (name === './sheets_writer_probe') return require('../sheets_writer_probe');
+      if (name === './sheets_writer_trial') return require('../sheets_writer_trial');
+      if (name === './sheets_scheduled_receipt_trial') return require('../sheets_scheduled_receipt_trial');
       if (name === './access_guard') return require('../access_guard');
       if (name === 'firebase-functions/v1') return functions;
       if (name === 'firebase-admin') return {initializeApp() {}, firestore: () => db};

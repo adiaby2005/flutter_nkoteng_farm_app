@@ -46,3 +46,17 @@ app.*.map.json
 
 # Android Gradle build outputs
 /android/build/
+
+# NK13 - Local data, environment, signing and emulator configuration
+/import_review/
+/firebase*.local.json
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules/
+**/key.properties
+*.jks
+*.keystore
+*.p12
+**/serviceAccountKey*.json
+**/*-firebase-adminsdk-*.json
