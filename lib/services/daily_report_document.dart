@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'nk_report_fonts.dart';
 
 /// The same validated presentation blocks are used for text and PDF.
 class DailyReportDocument {
@@ -62,19 +63,20 @@ class DailyReportDocument {
   }
 
   static Future<Uint8List> pdf(Map<String, dynamic> report) async {
-    final doc = pw.Document();
+    final fonts = await NkReportFonts.load();
+    final doc = pw.Document(theme: fonts.theme);
     const green = PdfColor.fromInt(0xff21563c);
     const light = PdfColor.fromInt(0xffedf4ef);
-    final normal = pw.TextStyle(font: pw.Font.helvetica(), fontSize: 9);
-    final bold = pw.TextStyle(font: pw.Font.helveticaBold(), fontSize: 9);
-    final white = pw.TextStyle(font: pw.Font.helveticaBold(), color: PdfColors.white, fontSize: 9);
+    final normal = pw.TextStyle(font: fonts.regular, fontSize: 9);
+    final bold = pw.TextStyle(font: fonts.bold, fontSize: 9);
+    final white = pw.TextStyle(font: fonts.bold, color: PdfColors.white, fontSize: 9);
     final widgets = <pw.Widget>[
-      pw.Center(child: pw.Text('FERME COOP-CA DE3A', style: pw.TextStyle(font: pw.Font.helveticaBold(), fontSize: 18, color: green))),
+      pw.Center(child: pw.Text('FERME COOP-CA DE3A', style: pw.TextStyle(font: fonts.bold, fontSize: 18, color: green))),
       pw.Center(child: pw.Text('Rapport journalier - ${report['date']}', style: bold)),
       pw.SizedBox(height: 6), pw.Text('${report['source']}', style: normal),
     ];
     for (final s in pdfSections(report)) {
-      widgets.add(pw.Padding(padding: const pw.EdgeInsets.only(top: 8, bottom: 4), child: pw.Text('${s['title']}', style: pw.TextStyle(font: pw.Font.helveticaBold(), color: green, fontSize: 11))));
+      widgets.add(pw.Padding(padding: const pw.EdgeInsets.only(top: 8, bottom: 4), child: pw.Text('${s['title']}', style: pw.TextStyle(font: fonts.bold, color: green, fontSize: 11))));
       if (s['headers'] is List) {
         if (s['eggTable'] == true) {
           widgets.add(pw.Padding(padding: const pw.EdgeInsets.only(bottom: 3),

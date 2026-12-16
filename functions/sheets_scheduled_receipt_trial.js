@@ -66,12 +66,12 @@ async function run({enabled=false,projectId,openDb,fetchImpl=fetch}={}){
   return {...base,...result,posts:adapter.posts};
  }catch{return {...base,status:stage==='IDENTITY'?'IDENTITY_CHECK_FAILED':stage==='FIRESTORE'?'ISOLATED_DATABASE_REVIEW_REQUIRED':'SCHEDULE_RECOVERY_REQUIRED',posts:adapter?.posts??0};}
 }
-function scheduled(functions,admin){return functions.runWith({serviceAccount:RUNTIME,timeoutSeconds:540,maxInstances:1}).pubsub.schedule('every 24 hours').timeZone('Africa/Douala').onRun(async()=>{
+function scheduled(functions,sdk){return functions.runWith({serviceAccount:RUNTIME,timeoutSeconds:540,maxInstances:1}).pubsub.schedule('every 24 hours').timeZone('Africa/Douala').onRun(async()=>{
  const result=await run({enabled:process.env.NK_SHEETS_RECEIPT_TRIAL_ENABLED==='true',projectId:process.env.NK_SHEETS_RECEIPT_TRIAL_PROJECT,openDb:()=>{
   if(process.env.FIRESTORE_EMULATOR_HOST)throw Error('REMOTE_ONLY');
-  const name='nk-isolated-sheets-trial';const app=admin.apps.find(a=>a.name===name)??admin.initializeApp({projectId:PROJECT},name);
+  const name='nk-isolated-sheets-trial';const app=sdk.getApps().find(a=>a.name===name)??sdk.initializeApp({projectId:PROJECT},name);
   if(app.options.projectId!==PROJECT)throw Error('ISOLATED_PROJECT_REQUIRED');
-  return {projectId:PROJECT,farmId:DEMO_FARM,db:app.firestore(),timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),documentId:()=>admin.firestore.FieldPath.documentId(),HttpsError:functions.https.HttpsError};
+  return {projectId:PROJECT,farmId:DEMO_FARM,db:sdk.getFirestore(app),timestamp:()=>sdk.FieldValue.serverTimestamp(),documentId:()=>sdk.FieldPath.documentId(),HttpsError:functions.https.HttpsError};
  }});console.log(JSON.stringify(result));return null;
  });}
 module.exports={PROJECT,CAMPAIGN,fixtures,seedFixtures,syntheticAdapter,run,scheduled};

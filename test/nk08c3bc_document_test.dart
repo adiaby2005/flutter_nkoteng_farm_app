@@ -18,6 +18,7 @@ final sample = <String,dynamic>{
   ]
 };
 void main(){
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('PDF : conversion exacte en alvéoles et unités, sans modifier les sources', () {
     expect(DailyReportDocument.eggQuantity(0), '0 + 0');
     expect(DailyReportDocument.eggQuantity('29'), '0 + 29');

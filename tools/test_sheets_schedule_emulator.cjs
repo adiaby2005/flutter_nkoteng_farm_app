@@ -6,19 +6,21 @@ const project='demo-nkoteng-sheets';
 if(!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST??''))throw Error('Émulateur Firestore local obligatoire.');
 for(const p of [process.env.GCLOUD_PROJECT,process.env.GOOGLE_CLOUD_PROJECT])if(p&&p!==project)throw Error('Projet non autorisé.');
 if(process.env.FIREBASE_CONFIG){const c=JSON.parse(process.env.FIREBASE_CONFIG);if(c.projectId&&c.projectId!==project)throw Error('Projet non autorisé.');}
-const admin=require('../functions/node_modules/firebase-admin');
+const requireFunctions=require('node:module').createRequire(require('node:path').join(__dirname,'../functions/package.json'));
+const {initializeApp,deleteApp}=requireFunctions('firebase-admin/app');
+const {getFirestore,FieldValue,FieldPath}=requireFunctions('firebase-admin/firestore');
 const {createSchedule,DEMO_FARM}=require('../functions/sheets_receipt_schedule_state');
 const {COPY}=require('../functions/sheets_technical_probe');
 const {projectEvent}=require('../functions/sheets_event_projection');
 const {createReceiptRecovery}=require('../functions/sheets_receipt_recovery');
 const {createScheduleRecovery}=require('../functions/sheets_schedule_recovery');
-const app=admin.initializeApp({projectId:project},'nk-sheets-emulator-only');
-const db=app.firestore(),farm=db.collection('farms').doc(DEMO_FARM),ref=(c,id)=>farm.collection(c).doc(id);
+const app=initializeApp({projectId:project},'nk-sheets-emulator-only');
+const db=getFirestore(app),farm=db.collection('farms').doc(DEMO_FARM),ref=(c,id)=>farm.collection(c).doc(id);
 const cutoff='2026-12-14',date='2026-12-15';
 const state=ref('sheets_schedule_state','receipts_copy'),lock=ref('sheets_event_locks','copy');
 const rows=new Map();let posts=0,failWrite=false;
 const adapter={id:COPY,read:async(p,c,o,options)=>rows.has(p.rowKey)?{status:'UNCHANGED',row:rows.get(p.rowKey),sheetId:5,writes:[],...(options?.recoveryEvidence?{evidence:{exact:true,rowHash:p.rowKey}}:{})}:{status:'NEW_ROW_CANDIDATE',row:rows.size+2,sheetId:5,fingerprint:p.rowKey,writes:[{column:'A',value:46371,date:true},...p.fields,{column:'T',value:p.rowKey}]},write:async(p,c,o,report)=>{posts++;if(failWrite)throw Error('Simulation résultat réseau incertain');rows.set(p.rowKey,report.row);}};
-const opts={db,farmId:DEMO_FARM,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),documentId:()=>admin.firestore.FieldPath.documentId(),HttpsError:class extends Error{constructor(code,msg){super(msg);this.code=code;}},sheetsTestCopyId:COPY,sheetsWorkerTestEnabled:true,sheetsTechnicalReceiptTestEnabled:true,sheetsReceiptBatchTestEnabled:true,sheetsReceiptScheduleTestEnabled:true};
+const opts={db,farmId:DEMO_FARM,timestamp:()=>FieldValue.serverTimestamp(),documentId:()=>FieldPath.documentId(),HttpsError:class extends Error{constructor(code,msg){super(msg);this.code=code;}},sheetsTestCopyId:COPY,sheetsWorkerTestEnabled:true,sheetsTechnicalReceiptTestEnabled:true,sheetsReceiptBatchTestEnabled:true,sheetsReceiptScheduleTestEnabled:true};
 async function seed(n){const id=n.toString(16).padStart(40,'0'),note='FICTIF NK12B — ne pas importer',amount=25000,j={type:'OTHER_RECEIPT',date,amount,account:'CASH',source:null,sourceId:null,note,actor:'demo',before:{CASH:0},after:{CASH:amount}},e={source:'REAL_OPERATION',kind:'FARM_RECEIPT',id,date,revision:1,data:{amount,note:`OTHER_RECEIPT — ${note} — ${id}`}},p=projectEvent(e,cutoff);const b=db.batch();b.create(ref('treasury_journal',id),j);b.create(ref('sheets_event_outbox',p.rowKey),{event:e,projection:p,review:[],status:'PENDING_REVIEW'});await b.commit();return p.rowKey;}
 (async()=>{
  assert.equal((await ref('commercial_cutover','current').get()).exists,false,'Démarrer un émulateur neuf, sans import.');
@@ -44,4 +46,4 @@ async function seed(n){const id=n.toString(16).padStart(40,'0'),note='FICTIF NK1
  const rr=await resume.apply({confirm:true,approvalHash:rp.approvalHash,reason:'Reprise du lot rapproché'},ctx);assert.equal(rr.status,'SCHEDULE_RESUMED');assert.equal((await state.get()).data().attempt,null);assert.equal((await farm.collection('sheets_recovery_audit').get()).size,2);assert.equal(posts,7);console.log('OK : reprise du lot auditée après rapprochement');
  failWrite=false;await seed(8);assert.equal((await run()).processed,1);assert.equal(posts,8);assert.equal((await run()).processed,0);assert.equal(posts,8);console.log('OK : nouvelle opération traitée sans doublon après reprise');
  console.log('10/10 contrôles intégrés réussis — Firestore local, Sheets simulé.');
-})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>app.delete());
+})().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>deleteApp(app));

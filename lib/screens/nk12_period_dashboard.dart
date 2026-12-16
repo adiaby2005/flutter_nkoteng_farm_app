@@ -20,11 +20,20 @@ class _Nk12PeriodDashboardState extends State<Nk12PeriodDashboard> {
   Future<void> _run(Future<void> Function() fn)async{if(_busy)return;setState((){_busy=true;_error=null;});try{await fn();}catch(e){if(mounted)setState(()=>_error='$e');}finally{if(mounted)setState(()=>_busy=false);}}
   Future<void> _load()=>_run(()async{setState(()=>_report=null);final r=widget.demo?Nk13DemoReport.create():await BusinessApi.call('nkPeriodReport',{'from':_day(_from),'to':_day(_to)});if(mounted)setState(()=>_report=r);});
   Future<void> _export(bool pdf)=>_run(()async{final r=_report!;final name="${widget.demo?'DEMO_NK13':'NK12'}_${r['from']}_${r['to']}";if(pdf){final bytes=await Nk12PeriodExport.pdf(r);if(mounted)await Printing.sharePdf(bytes:bytes,filename:'$name.pdf');}else{await SharePlus.instance.share(ShareParams(files:[XFile.fromData(Nk12PeriodExport.csv(r),mimeType:'text/csv')],fileNameOverrides:['$name.csv']));}});
-  String _fmt(Object? v)=>v==null?'Non disponible':Nk12PeriodExport.display(v);
-  Widget _metric(String label,Object? value)=>Card(child:ListTile(title:Text(label),trailing:Text(_fmt(value),style:const TextStyle(fontWeight:FontWeight.bold))));
+  String _fmt(Object? v)=>Nk12PeriodExport.formatted(v);
+  Widget _metric(String label,Object? value)=>Card(child:Padding(
+    padding:const EdgeInsets.symmetric(horizontal:16,vertical:16),
+    child:Row(children:[Expanded(flex:3,child:Text(label)),const SizedBox(width:12),Flexible(flex:2,child:Align(alignment:Alignment.centerRight,child:Text(_fmt(value),textAlign:TextAlign.right,style:TextStyle(fontWeight:FontWeight.bold,color:value==null?Colors.red:null))))]),
+  ));
   Widget _productionBar(Map<String,dynamic> r,double max){
     final value=r['production'];
-    return Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Row(children:[SizedBox(width:95,child:Text('${r['date']}')),Expanded(child:value is num?LinearProgressIndicator(value:max>0?value/max:0,minHeight:10):const Text('N/D',style:TextStyle(color:Colors.red))),const SizedBox(width:8),SizedBox(width:65,child:Text(_fmt(value),textAlign:TextAlign.right))]));
+    return Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Row(children:[
+      SizedBox(width:100,child:Text('${r['date']}')),
+      const SizedBox(width:8),
+      Expanded(child:value is num?LinearProgressIndicator(value:max>0?(value/max).clamp(0.0,1.0).toDouble():0,minHeight:10):const SizedBox(height:10)),
+      const SizedBox(width:8),
+      SizedBox(width:80,child:Text(_fmt(value),textAlign:TextAlign.right,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:value==null?Colors.red:null))),
+    ]));
   }
   @override Widget build(BuildContext context){final p=_report?['production'] as Map?,f=_report?['finance'] as Map?;final rows=_report==null?<Map<String,dynamic>>[]:Nk12PeriodExport.rows(_report!);final max=rows.fold<double>(0,(m,r)=>r['production'] is num&&(r['production'] as num)>m?(r['production'] as num).toDouble():m);return Scaffold(appBar:AppBar(title:Text(widget.demo?'Tableau de bord — DÉMO':'Tableau de bord réel')),body:ListView(padding:const EdgeInsets.all(16),children:[
     if(widget.demo)const Text('DÉMONSTRATION — DONNÉES FICTIVES. Aucun accès Firebase. Ne pas utiliser pour la comptabilité.',style:TextStyle(color:Colors.red,fontWeight:FontWeight.bold)) else const Text('Indicateurs par période de 1 à 31 jours, après la clôture. Les rapports incomplets ne sont pas assimilés à zéro.'),
@@ -38,7 +47,7 @@ class _Nk12PeriodDashboardState extends State<Nk12PeriodDashboard> {
       const Divider(),const Text('Production quotidienne'),
       for(final r in rows)_productionBar(r,max),
       const Divider(),
-      for(final r in rows)ListTile(title:Text('${r['date']} — ${_fmt(r['production'])} œufs'),subtitle:Text('${r['status']} | Mortalité : ${_fmt(r['mortality'])} | Flux net : ${_fmt(r['net'])} FCFA'),trailing:r['status']=='OK'?const Icon(Icons.check_circle,color:Colors.green):const Icon(Icons.warning,color:Colors.red)),
+      for(final r in rows)ListTile(title:Text("${r['date']} — ${r['production']==null?'Production non disponible':'${_fmt(r['production'])} œufs'}"),subtitle:Text('${Nk12PeriodExport.statusLabel(r['status'])} | Mortalité : ${_fmt(r['mortality'])} | Flux net : ${_fmt(r['net'])} FCFA'),trailing:r['status']=='OK'?const Icon(Icons.check_circle,color:Colors.green):const Icon(Icons.warning,color:Colors.red)),
     ]
   ]));}
 }

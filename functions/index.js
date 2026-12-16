@@ -1,9 +1,11 @@
 const functions = require('firebase-functions/v1');
-const admin = require('firebase-admin');
+const { initializeApp, getApps } = require('firebase-admin/app');
+const { getFirestore, FieldValue, FieldPath } = require('firebase-admin/firestore');
+const { getAuth } = require('firebase-admin/auth');
 
-admin.initializeApp();
-
-const db = admin.firestore();
+const app = initializeApp();
+const db = getFirestore(app);
+const sdk = { initializeApp, getApps, getFirestore, FieldValue, FieldPath };
 const FARM_ID = 'farm_nkoteng';
 
 // ============================================
@@ -26,7 +28,7 @@ exports.syncFarmGlobalOnBuildingUpdate = functions.firestore
             const marker = await tx.get(farm.collection('commercial_cutover').doc('current'));
             if (marker.exists) return null;
             const stocks = farm.collection('stocks_eggs');
-            const docs = await tx.get(stocks.where(admin.firestore.FieldPath.documentId(), '>=', 'BUILDING_').where(admin.firestore.FieldPath.documentId(), '<=', 'BUILDING_\uf8ff'));
+            const docs = await tx.get(stocks.where(FieldPath.documentId(), '>=', 'BUILDING_').where(FieldPath.documentId(), '<=', 'BUILDING_\uf8ff'));
             const eggsByGrade = {SMALL:0,MEDIUM:0,LARGE:0,XL:0};
             let brokenTotalEggs = 0;
             for (const doc of docs.docs) {
@@ -34,7 +36,7 @@ exports.syncFarmGlobalOnBuildingUpdate = functions.firestore
                 for (const g of Object.keys(eggsByGrade)) eggsByGrade[g] += d.eggsByGrade?.[g] || 0;
                 brokenTotalEggs += d.brokenTotalEggs || 0;
             }
-            tx.set(stocks.doc('FARM_GLOBAL'), {eggsByGrade,goodTotalEggs:Object.values(eggsByGrade).reduce((a,b)=>a+b,0),brokenTotalEggs,updatedAt:admin.firestore.FieldValue.serverTimestamp(),lastSync:admin.firestore.FieldValue.serverTimestamp(),source:'cloud_function',buildingsCount:docs.size},{merge:true});
+            tx.set(stocks.doc('FARM_GLOBAL'), {eggsByGrade,goodTotalEggs:Object.values(eggsByGrade).reduce((a,b)=>a+b,0),brokenTotalEggs,updatedAt:FieldValue.serverTimestamp(),lastSync:FieldValue.serverTimestamp(),source:'cloud_function',buildingsCount:docs.size},{merge:true});
             return null;
         });
     });
@@ -89,7 +91,7 @@ exports.updateUserProfile = functions.firestore
 
     // Mettre à jour le timestamp
     return change.after.ref.update({
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      updatedAt: FieldValue.serverTimestamp()
     });
   });
 
@@ -108,7 +110,7 @@ exports.deleteUserProfile = functions.auth.user().onDelete(async (user) => {
       .doc(user.uid)
       .update({
         active: false,
-        deletedAt: admin.firestore.FieldValue.serverTimestamp(),
+        deletedAt: FieldValue.serverTimestamp(),
         deletedBy: 'auth_onDelete'
       });
 
@@ -147,7 +149,7 @@ exports.cleanupExpiredInvites = functions.pubsub
       expiredInvites.docs.forEach(doc => {
         batch.update(doc.ref, {
           active: false,
-          expiredAt: admin.firestore.FieldValue.serverTimestamp(),
+          expiredAt: FieldValue.serverTimestamp(),
           expirationNote: 'Auto-cleanup after 30 days'
         });
         count++;
@@ -252,8 +254,8 @@ console.log('✅ Toutes les Cloud Functions sont chargées');
 // NK02B.1 — administration des comptes par le serveur.
 function accountHandlers() {
   return require('./account_admin')({
-    db, auth: () => admin.auth(), HttpsError: functions.https.HttpsError,
-    timestamp: () => admin.firestore.FieldValue.serverTimestamp(), farmId: FARM_ID,
+    db, auth: () => getAuth(app), HttpsError: functions.https.HttpsError,
+    timestamp: () => FieldValue.serverTimestamp(), farmId: FARM_ID,
   });
 }
 exports.nkCreateUser = functions.https.onCall((data, context) => accountHandlers().create(data, context));
@@ -262,18 +264,18 @@ exports.nkSetUserActive = functions.https.onCall((data, context) => accountHandl
 exports.nkDeleteUser = functions.https.onCall((data, context) => accountHandlers().remove(data, context));
 
 function profileHandlers() {
-  return require('./permission_profiles')({db, HttpsError: functions.https.HttpsError, timestamp: () => admin.firestore.FieldValue.serverTimestamp(), farmId:FARM_ID});
+  return require('./permission_profiles')({db, HttpsError: functions.https.HttpsError, timestamp: () => FieldValue.serverTimestamp(), farmId:FARM_ID});
 }
 exports.nkListPermissionProfiles = functions.https.onCall((d,c)=>profileHandlers().list(d,c));
 exports.nkSavePermissionProfile = functions.https.onCall((d,c)=>profileHandlers().save(d,c));
 exports.nkAssignPermissionProfile = functions.https.onCall((d,c)=>profileHandlers().assign(d,c));
-exports.nkCompletePasswordChange = functions.https.onCall((d,c)=>require('./password_change')({db,auth:()=>admin.auth(),HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));
+exports.nkCompletePasswordChange = functions.https.onCall((d,c)=>require('./password_change')({db,auth:()=>getAuth(app),HttpsError:functions.https.HttpsError,timestamp:()=>FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));
 
 // NK02B.3 — réinitialisation administrative sécurisée.
-exports.nkResetUserPassword = functions.https.onCall((d,c)=>require('./password_reset')({db,auth:()=>admin.auth(),HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));
+exports.nkResetUserPassword = functions.https.onCall((d,c)=>require('./password_reset')({db,auth:()=>getAuth(app),HttpsError:functions.https.HttpsError,timestamp:()=>FieldValue.serverTimestamp(),farmId:FARM_ID})(d,c));
 
 // NK03B / NK04 / NK05A — premières opérations métier côté serveur.
-const buildingHandlers=(guarded=true)=>require('./building_subjects')({db:guarded?trainingOptions().db:db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
+const buildingHandlers=(guarded=true)=>require('./building_subjects')({db:guarded?trainingOptions().db:db,HttpsError:functions.https.HttpsError,timestamp:()=>FieldValue.serverTimestamp(),farmId:FARM_ID});
 exports.nkSaveBuilding=functions.https.onCall((d,c)=>buildingHandlers().saveBuilding(d,c));
 exports.nkEnterSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().entry(d,c));
 exports.nkOutSubjects=functions.https.onCall((d,c)=>buildingHandlers().out(d,c));
@@ -283,7 +285,7 @@ exports.nkAssignBusinessScopes=functions.https.onCall((d,c)=>buildingHandlers(fa
 exports.nkEditActiveSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().editLot(d,c));
 
 // NK05B / NK06A / NK07A / NK08A — clôture, achats et rapport transactionnel.
-const dailyHandlers=()=>require('./daily_business')({db:trainingOptions().db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID});
+const dailyHandlers=()=>require('./daily_business')({db:trainingOptions().db,HttpsError:functions.https.HttpsError,timestamp:()=>FieldValue.serverTimestamp(),farmId:FARM_ID});
 exports.nkSaveDailyReport=functions.https.onCall((d,c)=>dailyHandlers().save(d,c));
 exports.nkAddPurchase=functions.https.onCall((d,c)=>dailyHandlers().purchase(d,c));
 exports.nkCloseSubjectLot=functions.https.onCall((d,c)=>buildingHandlers().closeLot(d,c));
@@ -291,15 +293,15 @@ exports.nkSaveItem=functions.https.onCall((d,c)=>dailyHandlers().saveItem(d,c));
 exports.nkAdjustItemStock=functions.https.onCall((d,c)=>dailyHandlers().adjustItem(d,c));
 
 // NK09C.1 : diagnostic historique seulement. Aucun endpoint d'écriture activé.
-exports.nkCommercialPreflight=functions.https.onCall((d,c)=>require('./commercial_preflight')({db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>admin.firestore.FieldPath.documentId()})(d,c));
+exports.nkCommercialPreflight=functions.https.onCall((d,c)=>require('./commercial_preflight')({db,HttpsError:functions.https.HttpsError,timestamp:()=>FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>FieldPath.documentId()})(d,c));
 
 // NK08C.1 — Référentiel de zones logiques. Aucun mouvement de stock.
-const farmLayoutHandlers=(guarded=false)=>require('./farm_layout')({db:guarded?trainingOptions().db:db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>admin.firestore.FieldPath.documentId()});
+const farmLayoutHandlers=(guarded=false)=>require('./farm_layout')({db:guarded?trainingOptions().db:db,HttpsError:functions.https.HttpsError,timestamp:()=>FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>FieldPath.documentId()});
 exports.nkFarmLayoutState=functions.https.onCall((d,c)=>farmLayoutHandlers().state(d,c));
 exports.nkSaveFarmLayout=functions.https.onCall((d,c)=>farmLayoutHandlers(true).save(d,c));
 
 // NK09C.2C.1 — ouverture seule. Aucun circuit d'exploitation activé.
-function cutoverOptions(){return {db,HttpsError:functions.https.HttpsError,timestamp:()=>admin.firestore.FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>admin.firestore.FieldPath.documentId()};}
+function cutoverOptions(){return {db,HttpsError:functions.https.HttpsError,timestamp:()=>FieldValue.serverTimestamp(),farmId:FARM_ID,documentId:()=>FieldPath.documentId()};}
 function trainingOptions(){const opts=cutoverOptions();return {...opts,db:require('./cutover_control').trainingDb(opts)};}
 const cutoverHandlers=()=>require('./cutover_control').create({...cutoverOptions(),enableTransitions:true,requireFinalChecks:true,requireTreasuryOpening:true,requireTreasuryObligations:true});
 exports.nkCutoverState=functions.https.onCall((d,c)=>cutoverHandlers().state(d,c));
@@ -374,7 +376,7 @@ exports.nkSheetsScheduledWriterProbe=require('./sheets_writer_probe').scheduled(
 exports.nkSheetsManualWriterTrial=require('./sheets_writer_trial').manual(functions);
 
 // Scheduled synthetic receipt trial: disabled by default; separate Firestore project only.
-exports.nkSheetsScheduledReceiptTrial=require('./sheets_scheduled_receipt_trial').scheduled(functions,admin);
+exports.nkSheetsScheduledReceiptTrial=require('./sheets_scheduled_receipt_trial').scheduled(functions,sdk);
 
 // NK12 final: historical archive and real-period analytics; no automatic business writes to Sheets.
 const archiveHandlers=()=>require('./historical_import_gateway')(cutoverOptions());

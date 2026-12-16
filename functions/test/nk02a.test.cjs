@@ -26,7 +26,9 @@ function load(profile) {
       if (name === './sheets_scheduled_receipt_trial') return require('../sheets_scheduled_receipt_trial');
       if (name === './access_guard') return require('../access_guard');
       if (name === 'firebase-functions/v1') return functions;
-      if (name === 'firebase-admin') return {initializeApp() {}, firestore: () => db};
+      if (name === 'firebase-admin/app') return {initializeApp: () => ({name:'[DEFAULT]'}), getApps: () => []};
+      if (name === 'firebase-admin/firestore') return {getFirestore: () => db, FieldValue: {serverTimestamp: () => 'timestamp'}, FieldPath: {documentId: () => '__name__'}};
+      if (name === 'firebase-admin/auth') return {getAuth: () => ({})};
       throw Error('Unexpected dependency ' + name);
     },
   });
