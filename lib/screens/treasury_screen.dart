@@ -3,7 +3,7 @@ import '../services/business_api.dart';
 
 const _accounts = {'CASH':'Espèces','MOBILE_MONEY':'Mobile Money','BANK_TRANSFER':'Banque'};
 const _expenses = ['ELECTRICITE','EAU','GAZ','CARBURANT','TRANSPORT','MAINTENANCE','EQUIPEMENT','SALAIRE','FORMATION','FRAIS_ADMINISTRATIFS','LOYER','ASSURANCE','TELEPHONE_INTERNET','PUBLICITE','TRAVAUX'];
-const _kinds = {'EXPENSE':'Dépense','OTHER_RECEIPT':'Autre recette','TRANSFER':'Transfert interne','PURCHASE_PAYMENT':'Paiement achat','SUBJECT_RECEIPT':'Encaissement vente de volailles','WHOLESALE_RECEIPT':'Règlement distributeur','OPENING':'Ouverture','DEBT_PAYMENT':'Règlement dette historique','ADVANCE_CREATE':'Nouvelle avance','ADVANCE_JUSTIFY':'Justification avance','ADVANCE_REFUND':'Remboursement avance','REVERSE_MANUAL':'Contrepassation'};
+const _kinds = {'EXPENSE':'Dépense','OTHER_RECEIPT':'Autre recette','TRANSFER':'Transfert interne','PURCHASE_PAYMENT':'Paiement achat','SUBJECT_RECEIPT':'Encaissement vente de volailles','WHOLESALE_RECEIPT':'Règlement distributeur','OPENING':'Ouverture','DEBT_PAYMENT':'Règlement dette historique','ADVANCE_CREATE':'Nouvelle avance','ADVANCE_JUSTIFY':'Justification avance','ADVANCE_REFUND':'Remboursement avance','REVERSE_MANUAL':'Contrepassation','REVERSE_WHOLESALE':'Annulation règlement distributeur'};
 
 class TreasuryScreen extends StatefulWidget {
   const TreasuryScreen({super.key});
@@ -101,10 +101,29 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     finally{amount.dispose();note.dispose();reference.dispose();party.dispose();work.dispose();}
     if(mounted&&payload!=null){await _send('nkPostTreasuryExtension',payload);}
   }
+  Future<void> _correctExpense(Map<String,dynamic> row)async{
+    final amount=TextEditingController(),note=TextEditingController();final form=GlobalKey<FormState>();
+    final first=DateTime.parse(_state!['openingDate'] as String).add(const Duration(days:1));
+    final last=DateTime.parse(DateTime.now().toUtc().add(const Duration(hours:1)).toIso8601String().substring(0,10));
+    final original=DateTime.parse(row['date'] as String);DateTime day=original;bool confirmed=false;
+    Map<String,dynamic>? payload;
+    try{payload=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(title:const Text('Corriger / annuler la dépense'),content:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
+      Text('Original : ${row['amount']} F — ${row['date']}\n${row['note']??''}'),
+      TextFormField(controller:amount,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Montant correct (0 = annulation)'),validator:(v){final n=int.tryParse(v??'');return n==null||n<0?'Montant explicite requis':null;}),
+      ListTile(title:const Text('Date comptable corrigée'),subtitle:Text(day.toIso8601String().substring(0,10)),trailing:const Icon(Icons.calendar_month),onTap:()async{final picked=await showDatePicker(context:ctx,initialDate:day,firstDate:first,lastDate:last);if(ctx.mounted&&picked!=null)update(()=>day=picked);}),
+      TextFormField(controller:note,maxLength:500,decoration:const InputDecoration(labelText:'Motif obligatoire'),validator:(v)=>(v??'').trim().isEmpty?'Motif obligatoire':null),
+      CheckboxListTile(value:confirmed,onChanged:(v)=>update(()=>confirmed=v==true),title:const Text('Je confirme la rectification comptable, sans nouveau paiement réel.')),
+    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Revoir')),FilledButton(onPressed:!confirmed?null:(){if(!form.currentState!.validate())return;final n=int.parse(amount.text);Navigator.pop(ctx,{'kind':'CORRECT_FINANCIAL','target':'EXPENSE','sourceId':row['id'],'expectedAmount':row['amount'],'expectedDate':row['date'],'amount':n,'date':(n==0?original:day).toIso8601String().substring(0,10),'note':note.text.trim(),'confirmed':true,'requestId':BusinessApi.newRequestId()});},child:const Text('Confirmer la rectification'))])));}
+    finally{amount.dispose();note.dispose();}
+    if(mounted&&payload!=null)await _send('nkPostTreasuryExtension',payload);
+  }
   Widget _rowTile(Map<String,dynamic> row,bool enabled){
     if(_listKind=='purchases'||_listKind=='subjects'){return ListTile(title:Text('${row['label']}'),subtitle:Text('${row['date']} — reste ${row['remaining']} FCFA'),trailing:const Icon(Icons.chevron_right),onTap:enabled?()=>_operation(row['kind'] as String,source:row):null);}
     if(_listKind=='debts'||_listKind=='advances'){final outstanding=(row['remaining'] as num? ?? 0)>0;return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[ListTile(title:Text('${row['party']}'),subtitle:Text('${row['reference']} — reste ${row['remaining']} F / ${row['amount']} F')),if(enabled&&outstanding)...[if(_listKind=='debts')TextButton(onPressed:()=>_extension('DEBT_PAYMENT',source:row),child:const Text('Régler')),if(_listKind=='advances')Wrap(children:[TextButton(onPressed:()=>_extension('ADVANCE_JUSTIFY',source:row),child:const Text('Justifier')),TextButton(onPressed:()=>_extension('ADVANCE_REFUND',source:row),child:const Text('Rembourser'))])]]);}
-    final reversible=enabled&&['EXPENSE','OTHER_RECEIPT','TRANSFER'].contains(row['type'])&&row['source']==null;return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[ListTile(title:Text(_kinds[row['type']]??'${row['type']}'),subtitle:Text('${row['date']} — ${row['note']??''}'),trailing:Text(row['amount']==null?'—':'${row['amount']} F'),onTap:reversible?()=>_extension('REVERSE_MANUAL',source:row):null),if(reversible)TextButton(onPressed:()=>_extension('REVERSE_MANUAL',source:row),child:const Text('Annuler cette écriture (contrepassation)'))]);
+    final excluded=row['correctionExcluded']==true;
+    final correctable=enabled&&!excluded&&row['type']=='EXPENSE'&&row['source']==null;
+    final reversible=enabled&&!excluded&&['OTHER_RECEIPT','TRANSFER'].contains(row['type'])&&row['source']==null;
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[ListTile(title:Text('${_kinds[row['type']]??row['type']}${excluded?' — neutralisée':''}'),subtitle:Text('${row['date']} — ${row['note']??''}'),trailing:Text(row['amount']==null?'—':'${row['amount']} F')),if(correctable)TextButton(onPressed:()=>_correctExpense(row),child:const Text('Corriger / annuler')),if(reversible)TextButton(onPressed:()=>_extension('REVERSE_MANUAL',source:row),child:const Text('Annuler cette écriture (contrepassation)'))]);
   }
   Future<void> _operation(String kind,{Map? source})async{
     final amount=TextEditingController(),note=TextEditingController(),reference=TextEditingController();final form=GlobalKey<FormState>();

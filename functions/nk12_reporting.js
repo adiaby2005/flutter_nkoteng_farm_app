@@ -27,9 +27,21 @@ function cashDelta(j){
  if(positive.includes(j.type)||negative.includes(j.type)){if(a<0||changes.some((n,i)=>n!==(i===a?(positive.includes(j.type)?j.amount:-j.amount):0)))throw Error('Flux de trésorerie incohérent.');}
  else if(j.type==='TRANSFER'){if(a<0||to<0||a===to||changes.some((n,i)=>n!==(i===a?-j.amount:i===to?j.amount:0)))throw Error('Transfert incohérent.');}
  else if(j.type==='ADVANCE_JUSTIFY'){if(changes.some(n=>n!==0))throw Error('Justification incohérente.');}
+ else if(j.type==='REVERSE_WHOLESALE'){if(a<0||to>=0||changes.some((n,i)=>n!==(i===a?-j.amount:0)))throw Error('Annulation distributeur incohérente.');}
  else if(j.type==='REVERSE_MANUAL'){if(a<0||Math.abs(changes[a])!==j.amount||(to<0?changes.some((n,i)=>i!==a&&n!==0):to===a||changes.some((n,i)=>n!==(i===a?j.amount:i===to?-j.amount:0))))throw Error('Contrepassation incohérente.');}
  else throw Error('Type de flux inconnu : '+j.type);
  return net;
+}
+// Corrections are posted as an original/reversal pair on the same accounting day.
+// Exclude the pair from effective inflows/outflows only after matching both sides.
+function effectiveCashEntries(rows){
+ const groups=new Map(),active=[];
+ for(const j of rows){const net=cashDelta(j);if(j.correctionExcluded!==true){active.push({j,net});continue;}if(typeof j.correctionId!=='string'||!j.correctionId)throw Error('Correction sans identifiant.');const group=groups.get(j.correctionId)??[];group.push({j,net});groups.set(j.correctionId,group);}
+ for(const group of groups.values()){
+  const original=group.find(x=>['EXPENSE','WHOLESALE_RECEIPT'].includes(x.j.type)),reversal=group.find(x=>['REVERSE_MANUAL','REVERSE_WHOLESALE'].includes(x.j.type));
+  if(group.length!==2||!original||!reversal||reversal.j.type!==(original.j.type==='EXPENSE'?'REVERSE_MANUAL':'REVERSE_WHOLESALE')||reversal.j.source!=='treasury_journal'||reversal.j.sourceId!==original.j.id||reversal.j.date!==original.j.date||reversal.j.amount!==original.j.amount||reversal.j.account!==original.j.account||original.net+reversal.net!==0)throw Error('Paire de correction financière incohérente.');
+ }
+ return active;
 }
 function summarize(rows){const valid=rows.filter(r=>r.status==='OK');const complete=valid.length===rows.length;const p=complete?sum(valid.map(r=>r.production)):null,e=complete?sum(valid.map(r=>r.effectif)):null;return {days:rows.length,completeDays:valid.length,complete,production:p,mortality:complete?sum(valid.map(r=>r.mortality)):null,feedBags:complete?sum(valid.map(r=>Math.round(r.feedBags*1000)))/1000:null,waterLiters:complete?sum(valid.map(r=>r.waterLiters)):null,weightedRate:e?100*p/e:null,lastEggClosing:rows.at(-1)?.status==='OK'?rows.at(-1).eggClosing:null,lastFeedClosing:rows.at(-1)?.status==='OK'?rows.at(-1).feedClosing:null};}
 module.exports=opts=>{
@@ -45,12 +57,15 @@ module.exports=opts=>{
  const docs=(await tx.get(farm.collection('treasury_journal').where('date','>=',dates[0]).where('date','<=',dates.at(-1)).orderBy('date').limit(1001))).docs;
  if(docs.length>1000)fail('resource-exhausted','Plus de 1000 écritures : réduisez la période.');
  const financial=Object.fromEntries(dates.map(date=>[date,{inflow:0,outflow:0,net:0,entries:0}]));
- for(const x of docs){const j=x.data(),r=financial[j.date];if(!r)fail('failed-precondition','Date du journal incohérente.');let net;try{net=cashDelta(j);}catch(e){fail('failed-precondition',e.message);}r.inflow+=Math.max(net,0);r.outflow+=Math.max(-net,0);r.net+=net;r.entries++;}
+ let active;try{active=effectiveCashEntries(docs.map(x=>({...x.data(),id:x.id})));}catch(e){fail('failed-precondition',e.message);}
+ for(const {j,net} of active){const r=financial[j.date];if(!r)fail('failed-precondition','Date du journal incohérente.');r.inflow+=Math.max(net,0);r.outflow+=Math.max(-net,0);r.net+=net;r.entries++;}
  for(const r of rows)Object.assign(r,financial[r.date]);
- const finance={inflow:sum(rows.map(r=>r.inflow)),outflow:sum(rows.map(r=>r.outflow)),net:sum(rows.map(r=>r.net)),entries:docs.length};
+ const finance={inflow:sum(rows.map(r=>r.inflow)),outflow:sum(rows.map(r=>r.outflow)),net:sum(rows.map(r=>r.net)),entries:sum(rows.map(r=>r.entries))};
  if(!Object.values(finance).every(Number.isSafeInteger))fail('failed-precondition','Total de trésorerie trop élevé.');
  return {from:dates[0],to:dates.at(-1),phase:'LIVE',rows,production:summarize(rows),finance,readOnly:true};
  });}
  return {report};
 };
 module.exports.days=days;module.exports.daily=daily;module.exports.cashDelta=cashDelta;module.exports.summarize=summarize;
+
+module.exports.effectiveCashEntries=effectiveCashEntries;
