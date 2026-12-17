@@ -390,3 +390,5 @@ exports.nkSheetsInspectSource=functions.https.onCall((d,c)=>require('./nk12_sour
 exports.nkSheetsPreflightCopy=require('./nk14h_preflight_copy').manual(functions);
 
 exports.nkSheetsDailyCopyPilot=require('./nk14h_pilot_daily').manual(functions);
+
+exports.nkSheetsFullDailyCopyPilot=require('./nk14h_full_daily').manual(functions);
