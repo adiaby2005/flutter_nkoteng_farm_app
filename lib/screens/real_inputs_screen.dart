@@ -8,28 +8,33 @@ class RealInputsScreen extends StatefulWidget{
 }
 class _RealInputsScreenState extends State<RealInputsScreen>{
   bool _busy=false;
-  String? _error;
+  String? _error, _today, _openingDate;
   List<Map<String,dynamic>> _rows=[];
   final _ids=<String,String>{};
   @override void initState(){super.initState();_load();}
   Future<void> _load()async{
     setState((){_busy=true;_rows=[];_error=null;});
-    try{final r=await BusinessApi.call('nkRealInputsState',{});if(mounted){setState(()=>_rows=(r['rows'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList());}}
+    try{final r=await BusinessApi.call('nkRealInputsState',{});if(mounted){setState((){_rows=(r['rows'] as List).map((x)=>Map<String,dynamic>.from(x as Map)).toList();_today=r['today'] as String?;_openingDate=r['openingDate'] as String?;});}}
     catch(e){if(mounted){setState(()=>_error='$e');}}
     finally{if(mounted){setState(()=>_busy=false);}}
   }
   Future<void> _operation(Map<String,dynamic> item,bool purchase)async{
+    if(_today==null||_openingDate==null){setState(()=>_error='Actualisez après mise à jour du serveur.');return;}
+    final today=DateTime.parse(_today!);
+    final cutoff=DateTime.parse(_openingDate!).add(const Duration(days:1));
+    final window=today.subtract(const Duration(days:31));
+    final first=cutoff.isAfter(window)?cutoff:window;
+    if(first.isAfter(today)){setState(()=>_error='Aucune date réelle autorisée.');return;}
+    String day=_today!;
     final q=TextEditingController(),price=TextEditingController(),note=TextEditingController(),supplier=TextEditingController();
-    final today=DateTime.now().toUtc().add(const Duration(hours:1));
-    final day=today.toIso8601String().substring(0,10);
     final form=GlobalKey<FormState>();
     Map<String,dynamic>? payload;
     try{
-      payload=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>AlertDialog(title:Text('${purchase?'Achat':'Ajustement'} : ${item['name']}'),content:SizedBox(width:420,child:Form(key:form,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        Text('Date comptable : $day (Cameroun)'),TextFormField(controller:q,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:InputDecoration(labelText:purchase?'Quantité achetée (entier)':'Variation signée (${item['unitLabel']})'),validator:(v){final n=num.tryParse((v??'').replaceAll(',','.'));if(n==null||!n.isFinite||n==0||(purchase&&(n<0||n!=n.round()))){return 'Quantité invalide';}return null;}),
+      payload=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(title:Text('${purchase?'Achat':'Ajustement'} : ${item['name']}'),content:SizedBox(width:420,child:Form(key:form,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        if(purchase)ListTile(title:Text('Date comptable : $day (Cameroun)'),trailing:const Icon(Icons.calendar_today),onTap:()async{final picked=await showDatePicker(context:ctx,initialDate:DateTime.parse(day),firstDate:first,lastDate:today);if(ctx.mounted&&picked!=null){update(()=>day=picked.toIso8601String().substring(0,10));}})else Text('Date comptable : $day (Cameroun)'),TextFormField(controller:q,keyboardType:const TextInputType.numberWithOptions(decimal:true,signed:true),decoration:InputDecoration(labelText:purchase?'Quantité achetée (entier)':'Variation signée (${item['unitLabel']})'),validator:(v){final n=num.tryParse((v??'').replaceAll(',','.'));if(n==null||!n.isFinite||n==0||(purchase&&(n<0||n!=n.round()))){return 'Quantité invalide';}return null;}),
         if(purchase)...[TextFormField(controller:price,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Prix unitaire FCFA'),validator:(v){final n=double.tryParse((v??'').replaceAll(',','.'));return n==null||!n.isFinite||n<=0?'Prix positif requis':null;}),TextFormField(controller:supplier,decoration:const InputDecoration(labelText:'Fournisseur'))],
-        TextFormField(controller:note,maxLength:500,decoration:InputDecoration(labelText:purchase?'Notes':'Motif obligatoire'),validator:(v)=>!purchase&&(v??'').trim().isEmpty?'Motif obligatoire':null),
-      ])))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Annuler')),FilledButton(onPressed:(){if(!form.currentState!.validate()){return;}final n=num.parse(q.text.replaceAll(',','.'));Navigator.pop(ctx,<String,dynamic>{'itemId':item['id'],if(purchase)...{'quantity':n.toInt(),'unitPrice':double.parse(price.text.replaceAll(',','.')),'purchaseDateMs':DateTime.parse('${day}T12:00:00+01:00').millisecondsSinceEpoch,'supplier':supplier.text.trim(),'invoiceNumber':'','notes':note.text.trim()}else...{'delta':n,'reason':note.text.trim()}});},child:const Text('Valider'))]));
+        TextFormField(controller:note,maxLength:500,decoration:InputDecoration(labelText:!purchase||day!=_today?'Motif obligatoire':'Notes'),validator:(v)=>(!purchase||day!=_today)&&(v??'').trim().isEmpty?'Motif obligatoire':null),
+      ])))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Annuler')),FilledButton(onPressed:(){if(!form.currentState!.validate()){return;}final n=num.parse(q.text.replaceAll(',','.'));Navigator.pop(ctx,<String,dynamic>{'itemId':item['id'],if(purchase)...{'quantity':n.toInt(),'unitPrice':double.parse(price.text.replaceAll(',','.')),'purchaseDateMs':DateTime.parse('${day}T12:00:00+01:00').millisecondsSinceEpoch,'supplier':supplier.text.trim(),'invoiceNumber':'','notes':note.text.trim()}else...{'delta':n,'reason':note.text.trim()}});},child:const Text('Valider'))])));
     }finally{q.dispose();price.dispose();note.dispose();supplier.dispose();}
     if(!mounted||payload==null){return;}
     final fn=purchase?'nkRealAddPurchase':'nkRealAdjustItemStock';final key='$fn:${jsonEncode(payload)}';final requestId=_ids.putIfAbsent(key,BusinessApi.newRequestId);

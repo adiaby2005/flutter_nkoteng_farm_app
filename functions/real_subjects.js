@@ -54,8 +54,10 @@ module.exports=opts=>{
   // Phase and role checked even when replaying a receipt. Date checked only for new writes.
   const wrapped={...opts,db:{collection:(...a)=>db.collection(...a),runTransaction:(work,...a)=>db.runTransaction(async tx=>{const ctx=await context(tx,c);if(ids.some(i=>!ctx.layout.assignments.some(g=>g.buildingId===i)))fail('failed-precondition','Bâtiment hors référentiel réel.');return work(tx);},...a)}};
   return core(wrapped).execute('real.subject.'+action,payload,c,codes,ids,async(tx,actor,key)=>{
-   const {phase}=await context(tx,c);if(date!==today()||date<=phase.openingDate)fail('failed-precondition','Opération autorisée uniquement au jour courant après l’ouverture.');
+   const {phase}=await context(tx,c);const current=today();if(date>current||date<=phase.openingDate)fail('failed-precondition','Date hors période réelle.');
+   if(date<current){if(!['REFORM','SALE','TRANSFER'].includes(action))fail('failed-precondition','Ce type de mouvement exige le jour courant.');await require('./real_date_guard').subject(tx,{farm,ref,ids,day:date,today:current,fail});}
    const x=await load(tx,b),y=target?await load(tx,target):null;match(x,payload.expected);if(y)match(y,payload.expectedTarget);
+   if(date<current&&[x,...(y?[y]:[])].some(v=>date<new Date(ms(v.a.startedAt)+3600000).toISOString().slice(0,10)))fail('failed-precondition','Date antérieure au lot actif.');
    for(const i of ids){const daily=await tx.get(ref('daily_entries',i+'_'+date));if(daily.exists)fail('failed-precondition','Rapport du jour déjà enregistré. Mouvement à rapprocher avant toute correction.');}
    const qty=payload.qty,now=timestamp();let lotId=x.lid,after=x.n,targetAfter=null;
    if(action==='ENTRY'){

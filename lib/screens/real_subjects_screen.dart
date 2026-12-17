@@ -11,7 +11,7 @@ class RealSubjectsScreen extends StatefulWidget {
 class _RealSubjectsScreenState extends State<RealSubjectsScreen> {
   List<Map<String, dynamic>> _rows = [];
   Map<String, dynamic>? _pending;
-  String? _day, _error;
+  String? _day, _openingDate, _error;
   bool _busy = false;
   @override
   void initState() { super.initState(); _load(); }
@@ -24,6 +24,7 @@ class _RealSubjectsScreenState extends State<RealSubjectsScreen> {
       if (mounted) {
         setState(() {
           _day = data['date'] as String;
+          _openingDate = data['openingDate'] as String;
           _rows = (data['rows'] as List).map((x) => Map<String, dynamic>.from(x as Map)).toList();
         });
       }
@@ -34,7 +35,7 @@ class _RealSubjectsScreenState extends State<RealSubjectsScreen> {
   Future<void> _start(Map<String, dynamic> row, String action) async {
     if (_busy || _day == null || _pending != null) { return; }
     final data = await showDialog<Map<String, dynamic>>(context: context,
-      builder: (_) => _SubjectOperationDialog(row: row, action: action, day: _day!, targets: _rows.where((x) => x['buildingId'] != row['buildingId'] && x['active'] == true).toList()));
+      builder: (_) => _SubjectOperationDialog(row: row, action: action, day: _day!, openingDate: _openingDate!, targets: _rows.where((x) => x['buildingId'] != row['buildingId'] && x['active'] == true).toList()));
     if (!mounted || data == null) { return; }
     setState(() => _pending = {...data, 'requestId': BusinessApi.newRequestId()});
     await _send();
@@ -57,7 +58,7 @@ class _RealSubjectsScreenState extends State<RealSubjectsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Volailles — exploitation réelle'), actions: [IconButton(onPressed: _busy || _pending != null ? null : _load, icon: const Icon(Icons.refresh))]),
     body: ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('Effectifs courants des bâtiments réels, hors données de formation. Les mouvements sont autorisés au jour courant, avant le rapport journalier.'),
+      const Text('Effectifs courants des bâtiments réels, hors données de formation. Vente, réforme et transfert : date passée autorisée avant tout rapport ou mouvement ultérieur incompatible.'),
       if (_day != null) Text('Date comptable : $_day'),
       if (_busy) const LinearProgressIndicator(),
       if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -89,16 +90,18 @@ const _labels = <String,String>{'ENTRY':'Nouveau lot','SALE':'Vente','REFORM':'R
 class _SubjectOperationDialog extends StatefulWidget {
   final Map<String, dynamic> row;
   final List<Map<String, dynamic>> targets;
-  final String action, day;
-  const _SubjectOperationDialog({required this.row, required this.action, required this.day, required this.targets});
+  final String action, day, openingDate;
+  const _SubjectOperationDialog({required this.row, required this.action, required this.day, required this.openingDate, required this.targets});
   @override State<_SubjectOperationDialog> createState() => _SubjectOperationDialogState();
 }
 class _SubjectOperationDialogState extends State<_SubjectOperationDialog> {
   final _form = GlobalKey<FormState>();
   final _qty = TextEditingController(), _note = TextEditingController(), _price = TextEditingController(), _buyer = TextEditingController(), _strain = TextEditingController(), _weeks = TextEditingController(), _days = TextEditingController();
   String? _target;
+  late String _selectedDay;
   @override void initState() {
     super.initState();
+    _selectedDay=widget.day;
     if (widget.action == 'CORRECT') {
       _qty.text = '${widget.row['count']}'; _strain.text = '${widget.row['strain']}'; _weeks.text = '${widget.row['startAgeWeeks']}'; _days.text = '${widget.row['startAgeDays']}';
     }
@@ -109,7 +112,7 @@ class _SubjectOperationDialogState extends State<_SubjectOperationDialog> {
   void _validate() {
     if (!_form.currentState!.validate()) { return; }
     final a = widget.action;
-    Navigator.pop(context, <String,dynamic>{'action':a,'date':widget.day,'buildingId':widget.row['buildingId'],'expected':_expected(widget.row),'note':_note.text.trim(),
+    Navigator.pop(context, <String,dynamic>{'action':a,'date':_selectedDay,'buildingId':widget.row['buildingId'],'expected':_expected(widget.row),'note':_note.text.trim(),
       if (a != 'CLOSE') 'qty':int.parse(_qty.text),
       if (a == 'SALE') ...{'unitPrice':int.parse(_price.text),'buyerName':_buyer.text.trim()},
       if (a == 'TRANSFER') ...{'toBuildingId':_target,'expectedTarget':_expected(widget.targets.firstWhere((x) => x['buildingId'] == _target))},
@@ -120,7 +123,14 @@ class _SubjectOperationDialogState extends State<_SubjectOperationDialog> {
   @override Widget build(BuildContext context) {
     final a = widget.action;
     return AlertDialog(title: Text('${_labels[a]} — ${widget.row['code']}'), content: SizedBox(width: 400, child: Form(key: _form, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('Date : ${widget.day} • Effectif actuel : ${widget.row['count']}'),
+      if (['REFORM','SALE','TRANSFER'].contains(a)) ListTile(title:Text('Date comptable : $_selectedDay'),trailing:const Icon(Icons.calendar_today),onTap:() async {
+        final last=DateTime.parse(widget.day),cutoff=DateTime.parse(widget.openingDate).add(const Duration(days:1)),window=last.subtract(const Duration(days:31));
+        final first=cutoff.isAfter(window)?cutoff:window;
+        if(first.isAfter(last))return;
+        final picked=await showDatePicker(context:context,initialDate:DateTime.parse(_selectedDay),firstDate:first,lastDate:last);
+        if(mounted&&picked!=null){setState(()=>_selectedDay=picked.toIso8601String().substring(0,10));}
+      }) else Text('Date : $_selectedDay'),
+      Text('Effectif actuel : ${widget.row['count']}'),
       if (a != 'CLOSE') _intField(_qty, a == 'CORRECT' ? 'Nouvel effectif absolu' : 'Nombre de sujets', a == 'CORRECT' ? 0 : 1, (a == 'ENTRY' || a == 'CORRECT' ? widget.row['capacity'] : widget.row['count']) as int),
       if (a == 'SALE') ...[_intField(_price, 'Prix unitaire (FCFA)',1,100000000),TextFormField(controller:_buyer,maxLength:120,decoration:const InputDecoration(labelText:'Acheteur (facultatif)'))],
       if (a == 'TRANSFER') FormField<String>(validator: (_) => _target == null ? 'Destination obligatoire' : null, builder: (field) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [DropdownButton<String>(isExpanded:true,value:_target,hint:const Text('Bâtiment destinataire'),items:widget.targets.map((x)=>DropdownMenuItem<String>(value:x['buildingId'] as String,child:Text('${x['code']} — ${x['count']} sujets'))).toList(),onChanged:(v){setState(()=>_target=v);field.didChange(v);}),if(field.hasError)Text(field.errorText!,style:const TextStyle(color:Colors.red))])),

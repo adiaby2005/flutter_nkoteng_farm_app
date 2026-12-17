@@ -105,10 +105,14 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     final amount=TextEditingController(),note=TextEditingController(),reference=TextEditingController();final form=GlobalKey<FormState>();
     String account='CASH',to='BANK_TRANSFER',category=kind=='EXPENSE'?_expenses.first:'FIENTE';bool confirmed=false;
     final today=DateTime.now().toUtc().add(const Duration(hours:1)).toIso8601String().substring(0,10);
+    final sourceDay=DateTime.tryParse('${source?['date']??''}');
+    final cutoff=DateTime.parse(_state!['openingDate'] as String).add(const Duration(days:1));
+    final first=sourceDay!=null&&sourceDay.isAfter(cutoff)?sourceDay:cutoff;
+    if(first.isAfter(DateTime.parse(today))){amount.dispose();note.dispose();reference.dispose();setState(()=>_error='Aucune date de règlement autorisée.');return;}
     DateTime day=DateTime.parse(today);Map<String,dynamic>? p;
     try{p=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>AlertDialog(title:Text(_kinds[kind]!),content:SingleChildScrollView(child:Form(key:form,child:Column(mainAxisSize:MainAxisSize.min,children:[
       if(source!=null)Text('${source['label']} — reste : ${source['remaining']} FCFA'),
-      ListTile(title:Text(day.toIso8601String().substring(0,10)),trailing:const Icon(Icons.calendar_month),onTap:()async{final picked=await showDatePicker(context:ctx,initialDate:day,firstDate:DateTime.parse(_state!['openingDate'] as String),lastDate:DateTime.parse(today));if(ctx.mounted&&picked!=null){update(()=>day=picked);}}),
+      ListTile(title:Text(day.toIso8601String().substring(0,10)),trailing:const Icon(Icons.calendar_month),onTap:()async{final picked=await showDatePicker(context:ctx,initialDate:day,firstDate:first,lastDate:DateTime.parse(today));if(ctx.mounted&&picked!=null){update(()=>day=picked);}}),
       DropdownButtonFormField<String>(initialValue:account,decoration:const InputDecoration(labelText:'Compte'),items:_accounts.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v)=>update(()=>account=v!)),
       if(kind=='TRANSFER')DropdownButtonFormField<String>(initialValue:to,decoration:const InputDecoration(labelText:'Compte destinataire'),items:_accounts.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v)=>update(()=>to=v!)),
       if(kind=='EXPENSE'||kind=='OTHER_RECEIPT')DropdownButtonFormField<String>(initialValue:category,isExpanded:true,decoration:const InputDecoration(labelText:'Catégorie'),items:(kind=='EXPENSE'?_expenses:['FIENTE','AUTRE_HORS_VENTES_GEREES']).map((v)=>DropdownMenuItem(value:v,child:Text(v.replaceAll('_',' ')))).toList(),onChanged:(v)=>update(()=>category=v!)),

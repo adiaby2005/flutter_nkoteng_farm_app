@@ -48,9 +48,9 @@ function invoke(opts,name,d,c){
  if(name==='nkRecordCentralEggLoss')return central(o).nkRecordCentralEggLoss(d,c);
  if(name==='nkRealInputsState'){
   const {farm,ref,authorize,fail}=core(o);
-  return o.db.runTransaction(async tx=>{await authorize(tx,c,['ITEMS_READ','STOCKS_ITEMS_READ']);const q=await tx.get(farm.collection('items').orderBy(opts.documentId()).limit(201));if(q.docs.length>200)fail('failed-precondition','Catalogue trop volumineux.');const rows=[];for(const x of q.docs){const v=x.data();if(v.active===false)continue;const stock=await tx.get(ref('stocks_items',x.id));rows.push({id:x.id,name:v.name??x.id,unitLabel:v.unitLabel??v.unit??'unité',quantity:stock.exists?(stock.data().qtyOnHand??stock.data().qty??null):null});}return {rows};});
+  return o.db.runTransaction(async tx=>{await authorize(tx,c,['ITEMS_READ','STOCKS_ITEMS_READ']);const q=await tx.get(farm.collection('items').orderBy(opts.documentId()).limit(201));if(q.docs.length>200)fail('failed-precondition','Catalogue trop volumineux.');const rows=[];for(const x of q.docs){const v=x.data();if(v.active===false)continue;const stock=await tx.get(ref('stocks_items',x.id));rows.push({id:x.id,name:v.name??x.id,unitLabel:v.unitLabel??v.unit??'unité',quantity:stock.exists?(stock.data().qtyOnHand??stock.data().qty??null):null});}return {rows,openingDate:(await tx.get(ref('commercial_cutover','current'))).data().openingDate,today:new Date((opts.nowMs??Date.now)()+3600000).toISOString().slice(0,10)};});
  }
- const h=inputBusiness({...o,realOperations:true});
+ const h=inputBusiness({...o,realOperations:true,guardLatePurchase:true});
  if(typeof d?.requestId!=='string'||!d.requestId.trim()||d.requestId.length>128)throw new opts.HttpsError('invalid-argument','Référence invalide.');
  d={...d,requestId:require('node:crypto').createHash('sha256').update('REAL_INPUT_V1\0'+d.requestId).digest('hex')};
  if(name==='nkRealAddPurchase')return h.purchase(d,c);
