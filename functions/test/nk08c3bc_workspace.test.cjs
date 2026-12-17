@@ -86,3 +86,29 @@ test('NK14G1C : journal modifié après préremplissage bloque la confirmation',
  const s=await all(),v=await s.workspace.state({date:day},admin),p=v.eggPrefill;assert(p.available);await s.c.loss(loss,admin);
  await deny(s.workspace.saveDeclaration(request(v,{eggSuggestionToken:p.token,values:{...decl,...p.values},requestId:'stale_prefill'}),admin),'aborted');assert(!s.m.has('daily_report_declarations/'+day));
 });
+
+async function farmReady(){
+ const s=await all(),openingDay='2026-12-13',start=new Date(openingDay+'T00:00:00+01:00');
+ s.m.set('commercial_cutover/current',{phase:'LIVE',openingDate:openingDay});
+ s.m.set('farm_opening_audit/feed',{type:'INPUT_OPENING',date:openingDay,itemId:'feed',afterQuantity:100,createdAt:start});
+ Object.assign(s.m.get('items/feed'),{name:'Aliment Ponte 50 kg'});
+ Object.assign(s.m.get('stocks_items/feed'),{itemId:'feed',source:'REAL_OPENING',openingDate:openingDay});
+ const meta={source:'REAL_OPENING',openingDate:openingDay,buildingId:'b',lotId:'lot',active:true,strain:'Hy-line',startedAt:start,startAgeWeeks:43,startAgeDays:0};
+ s.m.set('farm_opening_audit/b',{type:'SUBJECT_OPENING',date:openingDay,buildingId:'b',lotId:'lot',afterCount:4353,createdAt:start});
+ Object.assign(s.m.get('building_active_lots/b'),meta);
+ Object.assign(s.m.get('subjects_lots/lot'),meta,{initialQty:4353});
+ Object.assign(s.m.get('stocks_subjects/BUILDING_b'),{source:'REAL_OPENING',openingDate:openingDay,buildingId:'b'});
+ return s;
+}
+test('NK14G1C2 : préremplissage partiel ferme, justification et audit de clôture',async()=>{
+ const s=await farmReady(),v=await s.workspace.state({date:day},admin),p=v.farmPrefill;
+ assert.deepEqual(p.values.groups.P1,{effectif:4348,souche:'Hy-line',ageDays:302});assert.equal(p.values.feedClosing,91);assert.equal(p.values.feedIn,0);assert.equal(p.values.groups.P2,undefined);
+ const values={...decl,...p.values,groups:{...decl.groups,...p.values.groups},feedClosing:90};const req=request(v,{values,farmSuggestionToken:p.token,requestId:'farm_prefill'});
+ await deny(s.workspace.saveDeclaration(req,admin),'invalid-argument');const before=structuredClone(s.m.get('stocks_items/feed'));await s.workspace.saveDeclaration({...req,farmOverrideReason:'Comptage à rapprocher'},admin);
+ const audit=[...s.m.entries()].find(([k])=>k.startsWith('daily_report_declaration_audit/'))[1];assert.deepEqual(audit.farmPrefill,p.values);assert.equal(audit.farmOverrideReason,'Comptage à rapprocher');assert.deepEqual(s.m.get('stocks_items/feed'),before);assert.equal((await s.workspace.state({date:day},admin)).farmPrefill,null);
+});
+test('NK14G1C2 : source intrant modifiée bloque la confirmation',async()=>{
+ const s=await farmReady(),v=await s.workspace.state({date:day},admin),p=v.farmPrefill;
+ s.m.get('stocks_items/feed').qtyOnHand=90;
+ await deny(s.workspace.saveDeclaration(request(v,{values:{...decl,...p.values,groups:{...decl.groups,...p.values.groups}},farmSuggestionToken:p.token,requestId:'farm_stale'}),admin),'aborted');assert(!s.m.has('daily_report_declarations/'+day));
+});
