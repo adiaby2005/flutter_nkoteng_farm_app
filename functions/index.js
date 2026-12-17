@@ -388,3 +388,5 @@ exports.nkPeriodReport=functions.https.onCall((d,c)=>require('./nk12_reporting')
 exports.nkSheetsInspectSource=functions.https.onCall((d,c)=>require('./nk12_source_diagnostic')(cutoverOptions()).inspect(d,c));
 
 exports.nkSheetsPreflightCopy=require('./nk14h_preflight_copy').manual(functions);
+
+exports.nkSheetsDailyCopyPilot=require('./nk14h_pilot_daily').manual(functions);
