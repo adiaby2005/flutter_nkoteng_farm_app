@@ -23,7 +23,10 @@ function project({date,rows,values,revision,sourceVersion,cutoff}){
  const feed=r.map(x=>bags(x.feedBags));r.forEach((x,i)=>put('Aliment '+suffix[i]+' (sacs)',feed[i]));put('Total Aliment (sacs)',sum(feed.map(x=>Math.round(x*1000)))/1000);
  const water=r.map(x=>integer(x.waterLiters,'Eau'));r.forEach((x,i)=>put('Eau '+suffix[i]+' (L)',water[i]));put('Total Eau (L)',sum(water));put('Stock Aliment (sacs)',bags(values.feedClosing));
  const production=r.map(x=>{const n=sum(grades.map(k=>integer(x.eggs?.[k],'Ponte '+k)))+integer(x.spoiled,'Gâtés');if(n!==x.production)throw Error('Production incohérente.');return n;});
- pair('Ponte P1 (alv)','Ponte P1 (œufs)',production[0]);pair('Ponte P2 (alv)','Ponte P2 (œufs)',production[1]);pair('Bâtiment PT (alv)','Ponte Bâtiment PT (œufs)',production[2]);
+ // Workbook AC adds AP:AR (broken eggs) separately. Export only intact eggs
+ // in the per-building tray/remainder cells; spoiled eggs remain a review item.
+ const intact=r.map(x=>sum(grades.filter(k=>k!=='BROKEN').map(k=>integer(x.eggs?.[k],'Ponte '+k))));
+ pair('Ponte P1 (alv)','Ponte P1 (œufs)',intact[0]);pair('Ponte P2 (alv)','Ponte P2 (œufs)',intact[1]);pair('Bâtiment PT (alv)','Ponte Bâtiment PT (œufs)',intact[2]);
  // Existing Total Ponte (Oeufs) is a total, NOT isolated eggs (e.g. 7741 in historical row 299).
  put('Total Ponte (Alv)',Math.floor(sum(production)/30));put('Total Ponte (Oeufs)',sum(production));if(sum(effects)>0)put('% Ponte',sum(production)/sum(effects));else review.push('TAUX_NON_CALCULABLE');
  const out=sum(grades.map(k=>integer(values.eggOut?.[k],'Sorties')));if(out%30===0)put('Sortie (Alvéoles)',out/30);else review.push('SORTIES_OEUFS_ISOLES_NON_REPRESENTABLES');

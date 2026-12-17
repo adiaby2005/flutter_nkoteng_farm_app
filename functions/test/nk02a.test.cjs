@@ -24,6 +24,7 @@ function load(profile) {
       if (name === './sheets_writer_probe') return require('../sheets_writer_probe');
       if (name === './sheets_writer_trial') return require('../sheets_writer_trial');
       if (name === './sheets_scheduled_receipt_trial') return require('../sheets_scheduled_receipt_trial');
+      if (name === './nk14h_preflight_copy') return require('../nk14h_preflight_copy');
       if (name === './access_guard') return require('../access_guard');
       if (name === 'firebase-functions/v1') return functions;
       if (name === 'firebase-admin/app') return {initializeApp: () => ({name:'[DEFAULT]'}), getApps: () => []};

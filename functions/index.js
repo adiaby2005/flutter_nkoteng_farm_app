@@ -386,3 +386,5 @@ exports.nkHistoricalArchiveStart=functions.https.onCall((d,c)=>archiveHandlers()
 exports.nkHistoricalArchiveBatch=functions.https.onCall((d,c)=>archiveHandlers().batch(d,c));
 exports.nkPeriodReport=functions.https.onCall((d,c)=>require('./nk12_reporting')(cutoverOptions()).report(d,c));
 exports.nkSheetsInspectSource=functions.https.onCall((d,c)=>require('./nk12_source_diagnostic')(cutoverOptions()).inspect(d,c));
+
+exports.nkSheetsPreflightCopy=require('./nk14h_preflight_copy').manual(functions);

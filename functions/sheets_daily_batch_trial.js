@@ -3,7 +3,7 @@
 const {preview}=require('./sheets_daily_preview');
 const {hash}=require('./sheets_daily_projection');
 const {spreadsheetId,sheetsHttpError}=require('./sheets_preview');
-const target=new Map([['Ponte P1 (œufs)',0],['Ponte P2 (alv)',113],['Ponte P2 (œufs)',4],['Bâtiment PT (alv)',44],['Ponte Bâtiment PT (œufs)',14]]);
+const target=new Map([['Ponte P1 (œufs)',13],['Ponte P2 (alv)',112],['Ponte P2 (œufs)',16],['Bâtiment PT (alv)',44],['Ponte Bâtiment PT (œufs)',7]]);
 function context(input){
  const id=spreadsheetId(input.url),prod=spreadsheetId(input.productionUrl);if(id===prod)throw Error('Copie distincte obligatoire.');
  const p=input.projection;if(p?.date!=='2026-12-15'||p?.sourceVersion!=='a'.repeat(64)||p?.revision!==1||!p.fields?.some(f=>f.header==='Observations'&&f.value==='SIMULATION — ne pas importer')||[...target].some(([h,v])=>p.fields.filter(f=>f.header===h&&f.value===v).length!==1))throw Error('Uniquement le rapport fictif de recette autorisé.');
