@@ -75,3 +75,14 @@ test('NK12 final : diagnostic quotidien sans écriture, source périmée refusé
  await deny(h.inspect(d,worker),'permission-denied');await deny(h.inspect({kind:'arbitrary',id:'x'},admin),'invalid-argument');
  await w.saveGroup(full(payload({mode:'edit',expectedStamp:v.rows[0].expectedStamp,requestId:'edit_final',sections:{eggs:{goodByGrade:{SMALL:31},brokenTotalEggs:2,spoiledEggs:3}}})),admin);assert.equal((await h.inspect(d,admin)).status,'STALE_SOURCE');
 });
+
+test('NK14G1C : préremplissage central, écart motivé, audit et absence de mouvement',async()=>{
+ const s=await all(),v=await s.workspace.state({date:day},admin),p=v.eggPrefill;assert(p.available);assert.deepEqual(p.values.eggClosing,stock(s).quantities);const before=structuredClone(stock(s));
+ const req=request(v,{eggSuggestionToken:p.token,values:{...decl,...p.values,eggClosing:{...p.values.eggClosing,SMALL:p.values.eggClosing.SMALL+1}},requestId:'prefill'});
+ await deny(s.workspace.saveDeclaration(req,admin),'invalid-argument');await s.workspace.saveDeclaration({...req,eggOverrideReason:'Comptage physique à rapprocher'},admin);
+ const audit=[...s.m.entries()].find(([k])=>k.startsWith('daily_report_declaration_audit/'))[1];assert.deepEqual(audit.eggPrefill,p.values);assert.equal(audit.eggOverrideReason,'Comptage physique à rapprocher');assert.deepEqual(stock(s),before);assert.equal((await s.workspace.state({date:day},admin)).eggPrefill,null);
+});
+test('NK14G1C : journal modifié après préremplissage bloque la confirmation',async()=>{
+ const s=await all(),v=await s.workspace.state({date:day},admin),p=v.eggPrefill;assert(p.available);await s.c.loss(loss,admin);
+ await deny(s.workspace.saveDeclaration(request(v,{eggSuggestionToken:p.token,values:{...decl,...p.values},requestId:'stale_prefill'}),admin),'aborted');assert(!s.m.has('daily_report_declarations/'+day));
+});

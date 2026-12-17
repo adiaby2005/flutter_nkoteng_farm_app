@@ -29,14 +29,15 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
   static Map<String,dynamic> _map(dynamic v)=>v is Map?Map<String,dynamic>.from(v):<String,dynamic>{};
   static List<Map<String,dynamic>> _rows(dynamic v)=>(v is List?v:const []).map(_map).toList();
   String _day(){final n=DateTime.now().toUtc().add(const Duration(hours:1));return '${n.year.toString().padLeft(4,'0')}-${n.month.toString().padLeft(2,'0')}-${n.day.toString().padLeft(2,'0')}';}
-  String _money(dynamic n)=>'${n??0} FCFA';
+  static const _statusLabels={'RECEIVED':'Reçue','RECEIVED_WITH_DISCREPANCIES':'Reçue avec écarts','PENDING_RECEIPT':'En attente de réception'};
+  String _money(dynamic n)=>'${(n??0).toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'),(_)=>' ')} FCFA';
   int _int(String? v,String label){final n=int.tryParse((v??'').trim());if(n==null)throw FormatException('$label : entier obligatoire.');return n;}
   Map<String,int> _vector(Map<String,String> f,String prefix,{List<String> grades=_grades})=>{for(final g in grades)g:_int(f['$prefix$g'],_gradeLabels[g]!)};
   Map<String,dynamic> _date(Map<String,String> v)=>{'date':v['date'],'regularizationReason':v['reason']??''};
   List<_Field> _dateFields()=>[_Field('date','Date effective (AAAA-MM-JJ)',_day()),const _Field('reason','Motif si saisie rétroactive')];
   List<_Field> _gradeFields(String prefix,String label,{Map<String,dynamic> initial=const {},List<String> grades=_grades})=>[for(final g in grades)_Field('$prefix$g','$label – ${_gradeLabels[g]}',(initial[g]??0).toString())];
-  List<_Field> _paymentFields({String initial='0'})=>[_Field('amount','Montant réglé (FCFA)',initial),const _Field('method','Mode de règlement','CASH',_methods),const _Field('reference','Référence (hors espèces obligatoire)')];
-  Map<String,dynamic> _payment(Map<String,String> v)=>{'amount':_int(v['amount'],'Montant'),'method':v['method'],'reference':v['reference']??''};
+  List<_Field> _paymentFields({String initial=''})=>[_Field('amount','Montant réglé (FCFA)',initial),const _Field('method','Mode de règlement','CASH',_methods),const _Field('reference','Référence (hors espèces obligatoire)')];
+  Map<String,dynamic> _payment(Map<String,String> v,{int? maximum}){final amount=_int(v['amount'],'Montant');if(amount<0||(maximum!=null&&(amount==0||amount>maximum)))throw FormatException('Montant positif et inférieur ou égal au reste dû requis.');return {'amount':amount,'method':v['method'],'reference':v['reference']??''};}
   @override void initState(){super.initState();_refresh();}
   Future<void> _refresh() async {
     if(!mounted)return;
@@ -69,7 +70,7 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
           if(busy)const LinearProgressIndicator(),
         ]))),actions:[TextButton(onPressed:busy?null:()=>Navigator.pop(dialogContext,false),child:const Text('Annuler')),FilledButton(onPressed:busy?null:()async{
           update((){busy=true;error=null;});
-          try{final values=controllers.map((k,v)=>MapEntry(k,v.text));await BusinessApi.call(function,{...payload(values),'requestId':requestId});if(dialogContext.mounted)Navigator.pop(dialogContext,true);}
+          try{final values=controllers.map((k,v)=>MapEntry(k,v.text));final data=payload(values);if(['nkPayWholesale','nkRecoverRetail'].contains(function)){final yes=await showDialog<bool>(context:ctx,barrierDismissible:false,builder:(confirmContext)=>AlertDialog(title:const Text('Confirmer le règlement'),content:Text('${_money(data['amount'])} — ${_methods[data['method']]}\nDate : ${data['date']}\nRéférence : ${data['reference']}'),actions:[TextButton(onPressed:()=>Navigator.pop(confirmContext,false),child:const Text('Revoir')),FilledButton(onPressed:()=>Navigator.pop(confirmContext,true),child:const Text('Confirmer'))]));if(!dialogContext.mounted)return;if(yes!=true){update(()=>busy=false);return;}}await BusinessApi.call(function,{...data,'requestId':requestId});if(dialogContext.mounted)Navigator.pop(dialogContext,true);}
           catch(e){if(dialogContext.mounted)update((){busy=false;error=e.toString();});}
         },child:const Text('Valider'))],
       ))));
@@ -91,9 +92,9 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
   Future<void> _receive(Map<String,dynamic> row)async=>_form('Réception de la livraison',[
     ..._gradeFields('q_','Bons œufs reçus',initial:_map(row['quantities']),grades:_grades.take(4).toList()),..._gradeFields('b_','Casses récupérables pendant le transport',grades:_grades.take(4).toList()),_Field('original','Casses expédiées et reçues',(_map(row['quantities'])['BROKEN']??0).toString()),const _Field('responsibility','Responsabilité','NONE',{'NONE':'Conforme','FARM':'Ferme','DEPOT':'Dépôt','TRANSPORTER':'Transporteur'}),const _Field('note','Observation si écart'),..._dateFields(),
   ],'nkReceiveWholesale',(v)=>{'depotId':_depotId,'transferId':row['id'],'receivedByGrade':_vector(v,'q_',grades:_grades.take(4).toList()),'damagedByGrade':_vector(v,'b_',grades:_grades.take(4).toList()),'receivedOriginalBroken':_int(v['original'],'Casses'),'responsibility':v['responsibility'],'note':v['note'],..._date(v)});
-  Future<void> _settle(Map<String,dynamic> row,bool wholesale)async=>_form(wholesale?'Confirmer un règlement à la ferme':'Encaisser un recouvrement',[
-    ..._paymentFields(initial:(row['balanceDue']??0).toString()),..._dateFields(),
-  ],wholesale?'nkPayWholesale':'nkRecoverRetail',(v)=>{'depotId':_depotId,if(wholesale)'transferId':row['id'] else 'saleId':row['id'],..._payment(v),..._date(v)});
+  Future<void> _settle(Map<String,dynamic> row,bool wholesale)async=>_form('${wholesale?'Règlement à la ferme':'Recouvrement client'} — reste dû : ${_money(row['balanceDue'])}',[
+    ..._paymentFields(),..._dateFields(),
+  ],wholesale?'nkPayWholesale':'nkRecoverRetail',(v)=>{'depotId':_depotId,if(wholesale)'transferId':row['id'] else 'saleId':row['id'],..._payment(v,maximum:(row['balanceDue'] as num).toInt()),..._date(v)});
   Future<void> _customer([Map<String,dynamic>? row])async=>_form(row==null?'Nouveau client':'Modifier le client',[
     _Field('name','Nom du client',(row?['name']??'').toString()),_Field('phone','Téléphone',(row?['phone']??'').toString()),
   ],'nkSaveRetailCustomer',(v)=>{'depotId':_depotId,'customerId':row?['id'],'expectedRevision':row?['revision']??0,'name':v['name'],'phone':v['phone']});
@@ -104,7 +105,7 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
       do{final page=await BusinessApi.call('nkCommercialList',{'depotId':selectedDepot,'kind':'customers','limit':100,'after':cursor});for(final r in _rows(page['rows'])){if(r['active']==true)customers[r['id'] as String]=(r['name']??r['id']).toString();}cursor=page['next'] as String?;}while(cursor!=null);
       if(!mounted||_depotId!=selectedDepot)return;
       await _form('Nouvelle vente au détail',[
-        _Field('customer','Client','',customers),..._grades.map((g)=>_Field('q_$g','Nombre d’œufs ${_gradeLabels[g]} — ${p[g]} F / alvéole','0')),..._paymentFields(),..._dateFields(),
+        _Field('customer','Client','',customers),..._grades.map((g)=>_Field('q_$g','Nombre d’œufs ${_gradeLabels[g]} — ${p[g]} F / alvéole','0')),..._paymentFields(initial:'0'),..._dateFields(),
       ],'nkSellRetail',(v)=>{'depotId':_depotId,'customerId':v['customer']==''?null:v['customer'],'quantities':_vector(v,'q_'),'tariffRevision':t['revision'],'payment':_payment(v),..._date(v)});
     }catch(e){_message(e.toString());}
   }
@@ -115,7 +116,7 @@ class _CommercialWorkspaceScreenState extends State<CommercialWorkspaceScreen> {
   Future<void> _listing(String kind,String title)async{
     final selectedDepot=_depotId;
     try{final rows=<Map<String,dynamic>>[];String? cursor;do{final page=await BusinessApi.call('nkCommercialList',{'depotId':selectedDepot,'kind':kind,'limit':100,'after':cursor});rows.addAll(_rows(page['rows']));cursor=page['next'] as String?;}while(cursor!=null);if(!mounted||_depotId!=selectedDepot)return;
-      final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:SizedBox(width:480,child:rows.isEmpty?const Text('Aucune opération'):ListView(shrinkWrap:true,children:[for(final r in rows)ListTile(title:Text((r['name']??r['customerName']??r['type']??r['id']).toString()),subtitle:Text('${r['date']??''} ${r['logisticStatus']??''}\n${r['invoiceAmount']!=null||r['total']!=null?'Total : ${_money(r['invoiceAmount']??r['total'])} · Reste : ${_money(r['balanceDue'])}':r['amount']!=null?_money(r['amount']):r['phone']??''}'),onTap:()=>Navigator.pop(ctx,r))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fermer'))]));
+      final selected=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>AlertDialog(title:Text(title),content:SizedBox(width:480,child:rows.isEmpty?const Text('Aucune opération'):ListView(shrinkWrap:true,children:[for(final r in rows)ListTile(title:Text(kind=='wholesalePayments'?'Règlement ${_money(r['amount'])}':r['type']=='OPENING_BALANCE'?'Créance d’ouverture':(r['name']??r['customerName']??r['type']??r['id']).toString()),subtitle:Text('${r['date']??''} ${_statusLabels[r['logisticStatus']]??r['logisticStatus']??''}\n${r['invoiceAmount']!=null||r['total']!=null?'Total : ${_money(r['invoiceAmount']??r['total'])} · Reste : ${_money(r['balanceDue'])}':r['amount']!=null?'${_money(r['amount'])} · ${_methods[r['method']]??r['method']??''}\n${r['reference']??''}':r['phone']??''}'),trailing:kind=='deliveries'&&_admin&&(r['balanceDue']??0)>0?TextButton(onPressed:()=>Navigator.pop(ctx,r),child:const Text('Régler')):null,onTap:()=>Navigator.pop(ctx,r))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Fermer'))]));
       if(!mounted||selected==null||_depotId!=selectedDepot)return;
       if(kind=='customers') {
         await _customer(selected);

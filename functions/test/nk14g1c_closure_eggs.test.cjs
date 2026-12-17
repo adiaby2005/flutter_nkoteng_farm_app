@@ -1,0 +1,15 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {project}=require('../closure_egg_suggestion');
+const q=(SMALL=0,MEDIUM=0,LARGE=0,XL=0,BROKEN=0)=>({SMALL,MEDIUM,LARGE,XL,BROKEN});
+const G=Object.keys(q());const add=(a,b)=>Object.fromEntries(G.map(g=>[g,a[g]+b[g]]));
+const initial='2026-12-15',day='2026-12-16',later='2026-12-17';
+function fixture(){const rows=[];let balance=q();function move(type,date,delta){const before=balance;balance=add(balance,delta);rows.push({id:String(rows.length),revision:rows.length+1,date,type,before,after:balance,delta});}move('OPENING',initial,q(2621,15954,6299,776,96));move('COUNT',initial,q(0,0,0,0,-30));move('PRODUCTION_DELTA',day,q(305,4688,2913,71,13));return {rows,move,stock:()=>({schemaVersion:1,openingDate:initial,lastMovementDate:rows.map(r=>r.date).sort().at(-1),revision:rows.length,quantities:balance})};}
+test('clôture du 16 : ouverture rectifiée, ponte et sorties nulles',()=>{const f=fixture(),r=project(f.stock(),f.rows,day);assert(r.available);assert.deepEqual(r.values.eggClosing,q(2926,20642,9212,847,79));assert.deepEqual(r.values.eggOut,q());});
+test('sorties déjà déduites une seule fois et pertes par cause',()=>{const f=fixture();f.move('WHOLESALE_DISPATCH',day,q(-60,-300));f.move('LOSS_RODENT',day,q(-2));f.move('LOSS_SPOILED',day,q(0,-1));const r=project(f.stock(),f.rows,day);assert(r.available);assert.deepEqual(r.values.eggOut,q(60,300));assert.deepEqual(r.values.eggClosing,q(2864,20341,9212,847,79));assert.deepEqual(r.availableBeforeOut,q(2924,20641,9212,847,79));assert.equal(r.values.rodent,2);assert.equal(r.values.otherLoss,1);});
+test('mouvements du lendemain exclus du calcul à date',()=>{const f=fixture();const a=project(f.stock(),f.rows,day);f.move('WHOLESALE_DISPATCH',later,q(-30));const b=project(f.stock(),f.rows,day);assert.deepEqual(a.values,b.values);assert.notEqual(a.token,b.token);});
+test('correction rétroactive de production prise en compte',()=>{const f=fixture();f.move('PRODUCTION_DELTA',later,q(100));f.move('PRODUCTION_DELTA',day,q(-5));const r=project(f.stock(),f.rows,day);assert(r.available);assert.equal(r.values.eggClosing.SMALL,2921);});
+test('rupture, trou de révision et stock incohérent refusés',()=>{const f=fixture();assert(!project(f.stock(),f.rows.slice(1),day).available);const rows=structuredClone(f.rows);rows[2].before.SMALL++;assert(!project(f.stock(),rows,day).available);assert(!project({...f.stock(),quantities:q()},f.rows,day).available);});
+test('type inconnu et date historique refusés',()=>{const f=fixture();const rows=structuredClone(f.rows);rows[2].type='UNKNOWN';assert(!project(f.stock(),rows,day).available);assert(!project(f.stock(),f.rows,initial).available);});
+test('inventaire rétroactif incompatible refusé',()=>{const f=fixture();f.move('PRODUCTION_DELTA',later,q(30));f.move('COUNT',day,q(-1));assert(!project(f.stock(),f.rows,day).available);});
+test('absence de journal et lecture excessive ne deviennent pas des zéros',()=>{const f=fixture();assert(!project(null,[],day).available);assert(!project({...f.stock(),revision:2001},f.rows,day).available);});
