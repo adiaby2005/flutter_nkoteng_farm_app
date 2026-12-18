@@ -27,6 +27,7 @@ function load(profile) {
       if (name === './nk14h_preflight_copy') return require('../nk14h_preflight_copy');
       if (name === './nk14h_pilot_daily') return require('../nk14h_pilot_daily');
       if (name === './nk14h_full_daily') return require('../nk14h_full_daily');
+      if (name === './nk14h_live_sources') return require('../nk14h_live_sources');
       if (name === './access_guard') return require('../access_guard');
       if (name === 'firebase-functions/v1') return functions;
       if (name === 'firebase-admin/app') return {initializeApp: () => ({name:'[DEFAULT]'}), getApps: () => []};

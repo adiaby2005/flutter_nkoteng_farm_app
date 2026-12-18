@@ -392,3 +392,5 @@ exports.nkSheetsPreflightCopy=require('./nk14h_preflight_copy').manual(functions
 exports.nkSheetsDailyCopyPilot=require('./nk14h_pilot_daily').manual(functions);
 
 exports.nkSheetsFullDailyCopyPilot=require('./nk14h_full_daily').manual(functions);
+
+exports.nkSheetsLiveSourcePreview=require('./nk14h_live_sources').manual(functions,cutoverOptions);
